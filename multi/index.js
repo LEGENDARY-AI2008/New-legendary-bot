@@ -735,6 +735,122 @@ const builtins = {
     }
   },
 
+  setmod: {
+    cat: 'Main', desc: 'Owner: add sudo users (.setmod 2348012345678)',
+    run: async ({ id, m, args, reply }) => {
+      if (!m.key.fromMe) return; // owner only
+      const nums = targetsOf(m, args).map(numOf);
+      if (!nums.length) return reply(`_Give a number or mention. Example: ${PREFIX}setmod 2348012345678_`);
+      const list = [...new Set([...(await sudoList(id)), ...nums])];
+      await db(['SET', `sudo:${id}`, JSON.stringify(list)]);
+      await reply(`✅ Sudo updated. Sudo users: ${list.length}`);
+    }
+  },
+  delmod: {
+    cat: 'Main', desc: 'Owner: remove sudo users (.delmod 2348012345678)',
+    run: async ({ id, m, args, reply }) => {
+      if (!m.key.fromMe) return; // owner only
+      const nums = targetsOf(m, args).map(numOf);
+      if (!nums.length) return reply(`_Give a number or mention. Example: ${PREFIX}delmod 2348012345678_`);
+      const list = (await sudoList(id)).filter((n) => !nums.includes(n));
+      await db(['SET', `sudo:${id}`, JSON.stringify(list)]);
+      await reply(`✅ Removed. Sudo users: ${list.length}`);
+    }
+  },
+  sudolist: {
+    cat: 'Main', desc: 'Owner: show sudo users (.sudolist)',
+    run: async ({ id, m, reply }) => {
+      if (!m.key.fromMe) return; // owner only
+      const list = await sudoList(id);
+      await reply(list.length ? `👑 *Sudo users*\n\n${list.map((n) => '• ' + n).join('\n')}` : '_No sudo users yet._');
+    }
+  },
+
+  kick: {
+    cat: 'Group', desc: 'Remove a member: reply to them or mention them (.kick)',
+    run: async (c) => {
+      const g = await modGuard(c); if (!g) return;
+      const t = targetsOf(c.m, c.args);
+      if (!t.length) return c.reply('_Reply to or mention the member to remove._');
+      await c.sock.groupParticipantsUpdate(g.jid, t, 'remove');
+      await c.reply('✅ Removed.');
+    }
+  },
+  add: {
+    cat: 'Group', desc: 'Add a member by number: .add 2348012345678',
+    run: async (c) => {
+      const g = await modGuard(c); if (!g) return;
+      const t = c.args.map((a) => a.replace(/\D/g, '')).filter((d) => d.length >= 7).map((d) => d + '@s.whatsapp.net');
+      if (!t.length) return c.reply('_Give a number. Example: .add 2348012345678_');
+      await c.sock.groupParticipantsUpdate(g.jid, t, 'add');
+      await c.reply('✅ Added.');
+    }
+  },
+  promote: {
+    cat: 'Group', desc: 'Make a member admin (.promote)',
+    run: async (c) => {
+      const g = await modGuard(c); if (!g) return;
+      const t = targetsOf(c.m, c.args);
+      if (!t.length) return c.reply('_Reply to or mention the member._');
+      await c.sock.groupParticipantsUpdate(g.jid, t, 'promote');
+      await c.reply('✅ Promoted.');
+    }
+  },
+  demote: {
+    cat: 'Group', desc: 'Remove admin from a member (.demote)',
+    run: async (c) => {
+      const g = await modGuard(c); if (!g) return;
+      const t = targetsOf(c.m, c.args);
+      if (!t.length) return c.reply('_Reply to or mention the admin._');
+      await c.sock.groupParticipantsUpdate(g.jid, t, 'demote');
+      await c.reply('✅ Demoted.');
+    }
+  },
+  mute: {
+    cat: 'Group', desc: 'Only admins can send messages (.mute)',
+    run: async (c) => {
+      const g = await modGuard(c); if (!g) return;
+      await c.sock.groupSettingUpdate(g.jid, 'announcement');
+      await c.reply('🔇 Group muted. Only admins can send messages.');
+    }
+  },
+  unmute: {
+    cat: 'Group', desc: 'Everyone can send messages (.unmute)',
+    run: async (c) => {
+      const g = await modGuard(c); if (!g) return;
+      await c.sock.groupSettingUpdate(g.jid, 'not_announcement');
+      await c.reply('🔊 Group unmuted.');
+    }
+  },
+  lock: {
+    cat: 'Group', desc: 'Only admins can change group info (.lock)',
+    run: async (c) => {
+      const g = await modGuard(c); if (!g) return;
+      await c.sock.groupSettingUpdate(g.jid, 'locked');
+      await c.reply('🔒 Group info locked.');
+    }
+  },
+  unlock: {
+    cat: 'Group', desc: 'Everyone can change group info (.unlock)',
+    run: async (c) => {
+      const g = await modGuard(c); if (!g) return;
+      await c.sock.groupSettingUpdate(g.jid, 'unlocked');
+      await c.reply('🔓 Group info unlocked.');
+    }
+  },
+  antilink: {
+    cat: 'Group', desc: 'Delete links from non-admins: .antilink on | off',
+    run: async (c) => {
+      const g = await modGuard(c); if (!g) return;
+      const choice = (c.args[0] || '').toLowerCase();
+      if (choice !== 'on' && choice !== 'off') return c.reply(`_Use: ${PREFIX}antilink on  or  ${PREFIX}antilink off_`);
+      if (choice === 'on') await db(['SET', `antilink:${c.id}:${g.jid}`, 'on']);
+      else await db(['DEL', `antilink:${c.id}:${g.jid}`]);
+      antilinkCache.delete(`${c.id}|${g.jid}`);
+      await c.reply(choice === 'on' ? '🛡️ Antilink is on. Links from non-admins will be deleted.' : '🛡️ Antilink is off.');
+    }
+  },
+
   forward: {
     cat: 'Media', desc: 'Forward a replied message to your DM (.forward)',
     run: async ({ sock, m, reply, getQuoted, chat }) => {
@@ -871,6 +987,56 @@ async function getMode(id) {
   return mode;
 }
 
+// ---------- moderation helpers ----------
+const numOf = (j) => String(j || '').split('@')[0].split(':')[0];
+const LINK_RE = /(https?:\/\/|chat\.whatsapp\.com|www\.)\S+/i;
+const antilinkCache = new Map(); // `${id}|${groupJid}` -> { on, at }
+
+async function antilinkOn(id, groupJid) {
+  const k = `${id}|${groupJid}`;
+  const hit = antilinkCache.get(k);
+  if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.on;
+  const on = (await db(['GET', `antilink:${id}:${groupJid}`])) === 'on';
+  antilinkCache.set(k, { on, at: Date.now() });
+  return on;
+}
+
+// ---------- sudo ----------
+// Sudo users are trusted numbers. They can use the bot in private mode and the mod commands.
+// Only the owner can add or remove them. The "," code runner stays owner-only.
+const senderNum = (m) => numOf(m.key.participant || m.key.remoteJid);
+async function sudoList(id) {
+  const raw = await db(['GET', `sudo:${id}`]);
+  return raw ? JSON.parse(raw) : [];
+}
+async function isSudo(id, m) {
+  if (m.key.fromMe) return true;
+  return (await sudoList(id)).includes(senderNum(m));
+}
+
+// Checks the sender is an admin, sudo or the owner, and the bot is an admin.
+async function modGuard({ id, sock, m, reply }) {
+  const jid = m.key.remoteJid;
+  if (!jid.endsWith('@g.us')) { await reply('_Use this inside a group._'); return null; }
+  const meta = await sock.groupMetadata(jid);
+  const admins = new Set(meta.participants.filter((p) => p.admin).map((p) => numOf(p.id)));
+  if (!(await isSudo(id, m)) && !admins.has(numOf(m.key.participant))) { await reply('_Only group admins or sudo users can use this._'); return null; }
+  if (!admins.has(numOf(sock.user.id))) { await reply('_Make me an admin first._'); return null; }
+  return { jid, meta };
+}
+
+// Members to act on: mentioned people, the person you replied to, or numbers typed after the command.
+function targetsOf(m, args) {
+  const ctx = m.message?.extendedTextMessage?.contextInfo || m.message?.imageMessage?.contextInfo || {};
+  let t = [...(ctx.mentionedJid || [])];
+  if (!t.length && ctx.participant && ctx.quotedMessage) t = [ctx.participant];
+  for (const a of args) {
+    const d = a.replace(/\D/g, '');
+    if (d.length >= 7) t.push(d + '@s.whatsapp.net');
+  }
+  return [...new Set(t)];
+}
+
 // Owner-only: runs JavaScript typed after the "," prefix and sends back the result.
 // It has full access to the server (environment variables included), so only the owner can use it.
 async function runEval(sock, m, code) {
@@ -897,13 +1063,25 @@ async function handleMessage(id, sock, m) {
     if (m.key.fromMe) await runEval(sock, m, text.slice(1));
     return;
   }
+  // Antilink: remove links posted by non-admins in groups where it is on.
+  const gjid = m.key.remoteJid || '';
+  if (gjid.endsWith('@g.us') && !m.key.fromMe && LINK_RE.test(text) && (await antilinkOn(id, gjid))) {
+    const meta = await sock.groupMetadata(gjid);
+    const admins = new Set(meta.participants.filter((p) => p.admin).map((p) => numOf(p.id)));
+    const sender = m.key.participant;
+    if (!admins.has(numOf(sender)) && !(await isSudo(id, m)) && admins.has(numOf(sock.user.id))) {
+      await sock.sendMessage(gjid, { delete: m.key }).catch(() => {});
+      await sock.sendMessage(gjid, { text: `🚫 Links are not allowed here, @${numOf(sender)}`, mentions: [sender] }).catch(() => {});
+    }
+    return;
+  }
   if (!text.startsWith(PREFIX)) return;
   const [rawName, ...args] = text.slice(PREFIX.length).split(/\s+/);
   const name = (rawName || '').toLowerCase();
   const cmd = builtins[name] || remoteCommands[name];
   if (!cmd) return;
   // Private mode: only the owner's own number gets replies.
-  if (name !== 'mode' && !m.key.fromMe && (await getMode(id)) === 'private') return;
+  if (name !== 'mode' && (await getMode(id)) === 'private' && !(await isSudo(id, m))) return;
   countCommand(name);
   const chat = m.key.remoteJid;
   const reply = async (t) => {
