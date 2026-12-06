@@ -129,7 +129,11 @@ const sentIds = new Set(); // ids of messages the bot sent, so it never answers 
 const msgCache = new Map(); // `${id}:${messageId}` -> full WAMessage, last 500
 
 function rememberMessage(id, m) {
-  msgCache.set(`${id}:${m.key.id}`, m);
+  if (!m?.key?.id || !m.message) return;
+  const k = `${id}:${m.key.id}`;
+  const prev = msgCache.get(k);
+  // Merge so a later update adds fields without losing earlier ones.
+  msgCache.set(k, prev ? { key: prev.key, message: { ...prev.message, ...m.message } } : m);
   if (msgCache.size > 500) msgCache.delete(msgCache.keys().next().value);
 }
 
@@ -196,11 +200,18 @@ async function startSession(id) {
 
   sock.ev.on('messages.upsert', ({ messages, type }) => {
     for (const m of messages) {
-      if (m.key?.id && m.message) rememberMessage(id, m);
+      rememberMessage(id, m);
       // 'notify' = messages from others. 'append' = messages the person typed from their own phone.
       const ok = type === 'notify' || (type === 'append' && m.key.fromMe);
       if (!ok || !m.key || sentIds.has(m.key.id)) continue;
       handleMessage(id, sock, m).catch((e) => log(`[${id}] cmd error: ${e.message}`));
+    }
+  });
+
+  // WhatsApp often sends the media details in a later update, so cache those too.
+  sock.ev.on('messages.update', (updates) => {
+    for (const u of updates) {
+      if (u.key?.id && u.update?.message) rememberMessage(id, { key: u.key, message: u.update.message });
     }
   });
 }
@@ -453,7 +464,6 @@ const builtins = {
       const q = getQuoted();
       if (!q) return reply('_Reply to a view-once message._');
 
-      // Prefer the full copy the bot saved when the message arrived.
       const cached = msgCache.get(`${id}:${q.key.id}`);
       const source = cached?.message || q.message || {};
       const key = cached?.key || q.key;
@@ -470,7 +480,20 @@ const builtins = {
         msg;
 
       const type = inner.imageMessage ? 'image' : inner.videoMessage ? 'video' : inner.audioMessage ? 'audio' : null;
-      if (!type) return reply('_Reply to a view-once photo, video or audio._');
+
+      // Debug info, sent back to the chat.
+      const mediaNode = inner[type + 'Message'] || {};
+      const debug =
+        `\n\n_Debug:_\n` +
+        `cache: ${cached ? 'HIT' : 'MISS'} (size ${msgCache.size})\n` +
+        `outer keys: ${Object.keys(msg).join(', ') || '-'}\n` +
+        `inner keys: ${Object.keys(inner).join(', ') || '-'}\n` +
+        `type: ${type || 'none'}\n` +
+        `has directPath: ${!!mediaNode.directPath}\n` +
+        `has mediaKey: ${!!mediaNode.mediaKey}\n` +
+        `has url: ${!!mediaNode.url}`;
+
+      if (!type) return reply('_Reply to a view-once photo, video or audio._' + debug);
 
       try {
         await react('🔓').catch(() => {});
@@ -479,10 +502,7 @@ const builtins = {
         await sendMedia(buffer, type, { caption });
       } catch (e) {
         log('vv error', e.message, e.stack);
-        const hint = cached
-          ? ''
-          : '\n\nI had not seen that message since the bot last started, so I only had WhatsApp\'s partial copy. Try a view-once that arrives after a restart.';
-        await reply(`_Could not reveal that view-once._\n\nError: ${e.message}${hint}`);
+        await reply(`_Could not reveal that view-once._\n\nError: ${e.message}` + debug);
       }
     }
   },
