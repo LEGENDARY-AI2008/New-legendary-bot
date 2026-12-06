@@ -7,7 +7,6 @@
     "start": "node start.js"
   },
   "dependencies": {
-    "baileys",
     "baileys": "^7.0.0-rc14",
     "pino": "^9.3.2",
     "chalk": "^4.1.2",
