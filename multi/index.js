@@ -215,6 +215,10 @@ async function startSession(id) {
 
   sock.ev.on('messages.upsert', ({ messages, type }) => {
     for (const m of messages) {
+      globalThis.__seen = globalThis.__seen || [];
+      globalThis.__seen.push(`${type}|${m.key?.fromMe ? 'me' : 'in'}|${(m.key?.id || '').slice(-6)}|${Object.keys(m.message || {})[0] || 'NO-MSG'}`);
+      if (globalThis.__seen.length > 15) globalThis.__seen.shift();
+
       rememberMessage(id, m);
       // 'notify' = messages from others. 'append' = messages the person typed from their own phone.
       const ok = type === 'notify' || (type === 'append' && m.key.fromMe);
@@ -514,7 +518,8 @@ const builtins = {
         `type: ${type || 'none'}\n` +
         `has directPath: ${!!mediaNode.directPath}\n` +
         `has mediaKey: ${!!mediaNode.mediaKey}\n` +
-        `has url: ${!!mediaNode.url}`;
+        `has url: ${!!mediaNode.url}\n` +
+        `seen (last 15 upserts): ${(globalThis.__seen || []).join(' ; ') || 'none'}`;
 
       if (!type) return reply('_Reply to a view-once photo, video or audio._' + debug);
 
