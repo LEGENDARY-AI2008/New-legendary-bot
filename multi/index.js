@@ -989,6 +989,18 @@ async function getMode(id) {
 
 // ---------- moderation helpers ----------
 const numOf = (j) => String(j || '').split('@')[0].split(':')[0];
+const numsOf = (...vals) => vals.filter(Boolean).map(numOf);
+// Every id form a group member may appear under (phone JID, LID, or phone number field).
+function adminSet(meta) {
+  const s = new Set();
+  for (const p of meta.participants) {
+    if (!p.admin) continue;
+    for (const v of [p.id, p.phoneNumber, p.lid]) if (v) s.add(numOf(v));
+  }
+  return s;
+}
+const botIsAdmin = (sock, admins) => numsOf(sock.user?.id, sock.user?.lid).some((n) => admins.has(n));
+const senderIsAdmin = (m, admins) => numsOf(m.key.participant, m.key.participantAlt, m.key.participantPn).some((n) => admins.has(n));
 const LINK_RE = /(https?:\/\/|chat\.whatsapp\.com|www\.)\S+/i;
 const antilinkCache = new Map(); // `${id}|${groupJid}` -> { on, at }
 
@@ -1011,7 +1023,8 @@ async function sudoList(id) {
 }
 async function isSudo(id, m) {
   if (m.key.fromMe) return true;
-  return (await sudoList(id)).includes(senderNum(m));
+  const list = await sudoList(id);
+  return numsOf(m.key.participant, m.key.participantAlt, m.key.participantPn, m.key.remoteJid).some((n) => list.includes(n));
 }
 
 // Checks the sender is an admin, sudo or the owner, and the bot is an admin.
@@ -1019,9 +1032,12 @@ async function modGuard({ id, sock, m, reply }) {
   const jid = m.key.remoteJid;
   if (!jid.endsWith('@g.us')) { await reply('_Use this inside a group._'); return null; }
   const meta = await sock.groupMetadata(jid);
-  const admins = new Set(meta.participants.filter((p) => p.admin).map((p) => numOf(p.id)));
-  if (!(await isSudo(id, m)) && !admins.has(numOf(m.key.participant))) { await reply('_Only group admins or sudo users can use this._'); return null; }
-  if (!admins.has(numOf(sock.user.id))) { await reply('_Make me an admin first._'); return null; }
+  const admins = adminSet(meta);
+  if (!(await isSudo(id, m)) && !senderIsAdmin(m, admins)) { await reply('_Only group admins or sudo users can use this._'); return null; }
+  if (!botIsAdmin(sock, admins)) {
+    await reply(`_Make me an admin first._\n\nDebug: bot ids ${numsOf(sock.user?.id, sock.user?.lid).join(', ')} | group admins ${[...admins].join(', ')}`);
+    return null;
+  }
   return { jid, meta };
 }
 
@@ -1067,9 +1083,9 @@ async function handleMessage(id, sock, m) {
   const gjid = m.key.remoteJid || '';
   if (gjid.endsWith('@g.us') && !m.key.fromMe && LINK_RE.test(text) && (await antilinkOn(id, gjid))) {
     const meta = await sock.groupMetadata(gjid);
-    const admins = new Set(meta.participants.filter((p) => p.admin).map((p) => numOf(p.id)));
+    const admins = adminSet(meta);
     const sender = m.key.participant;
-    if (!admins.has(numOf(sender)) && !(await isSudo(id, m)) && admins.has(numOf(sock.user.id))) {
+    if (!senderIsAdmin(m, admins) && !(await isSudo(id, m)) && botIsAdmin(sock, admins)) {
       await sock.sendMessage(gjid, { delete: m.key }).catch(() => {});
       await sock.sendMessage(gjid, { text: `🚫 Links are not allowed here, @${numOf(sender)}`, mentions: [sender] }).catch(() => {});
     }
