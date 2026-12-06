@@ -7,7 +7,7 @@
     "start": "node index.js"
   },
   "dependencies": {
-    "baileys": "^7.0.0-rc14",
+    "baileys": "git+https://lyfe00011-admin@bitbucket.org/lyfe00011/baileys.git",
     "pino": "^9.3.2",
     "wa-sticker-formatter": "^4.1.3"
   },
@@ -15,4 +15,3 @@
     "node": ">=20.0.0"
   }
 }
-
