@@ -140,6 +140,15 @@ function rememberMessage(id, m) {
   if (msgCache.size > 500) msgCache.delete(msgCache.keys().next().value);
 }
 
+// Simple in-memory cache for Baileys retry counters (same role as NodeCache in Levanter).
+const retryMap = new Map();
+const retryCache = {
+  get: (k) => retryMap.get(k),
+  set: (k, v) => { retryMap.set(k, v); return true; },
+  del: (k) => retryMap.delete(k),
+  flushAll: () => retryMap.clear(),
+};
+
 // Newest cached view-once in the same chat, used when the exact ID is not found.
 function findRecentViewOnce(id, chatJid) {
   let best = null;
@@ -188,7 +197,9 @@ async function startSession(id) {
     printQRInTerminal: false,
     markOnlineOnConnect: false,
     syncFullHistory: false,
-    shouldSyncHistoryMessage: () => false,
+    shouldSyncHistoryMessage: () => true,
+    // Stores retry counters so Baileys can resend messages that fail to decrypt.
+    msgRetryCounterCache: retryCache,
     browser: [BOT_NAME, 'Chrome', '1.0'],
     // Lets Baileys resend messages it stored, when WhatsApp asks for a retry.
     getMessage: async (key) => msgCache.get(`${id}:${key.id}`)?.message || undefined
