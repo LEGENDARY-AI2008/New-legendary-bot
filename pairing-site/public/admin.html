@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Legendary Admin</title>
+<style>
+:root {
+  --bg: #f5f6f8; --card: #ffffff; --text: #14161a; --muted: #6b7280; --line: #e3e6ea;
+  --accent: #0f9d58; --danger: #d93025;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0e1013; --card: #171a1f; --text: #eceef1; --muted: #9aa1ab; --line: #272c33; --accent: #34c37a; --danger: #f2706a; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 20px 16px 40px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+.grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+@media (min-width: 560px) { .grid { grid-template-columns: repeat(3, 1fr); } }
+.stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.stat b { display: block; font-size: 26px; line-height: 1.1; }
+.stat span { color: var(--muted); font-size: 12px; }
+h2 { font-size: 14px; margin: 0 0 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+input, button { font: inherit; }
+input { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+button { padding: 10px 14px; border-radius: 10px; border: 0; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
+button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
+button.danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); padding: 6px 10px; font-size: 13px; }
+button:disabled { opacity: .5; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.err { color: var(--danger); font-size: 13px; margin-top: 8px; min-height: 18px; }
+.bars { display: flex; align-items: flex-end; gap: 6px; height: 90px; }
+.bar { flex: 1; background: var(--accent); border-radius: 4px 4px 0 0; min-height: 2px; position: relative; }
+.barlbl { display: flex; gap: 6px; margin-top: 4px; }
+.barlbl span { flex: 1; text-align: center; font-size: 11px; color: var(--muted); }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+td, th { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+th { color: var(--muted); font-weight: 600; font-size: 12px; }
+.muted { color: var(--muted); }
+.foot { text-align: center; color: var(--muted); font-size: 12px; margin-top: 24px; }
+.hide { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Legendary Admin</h1>
+  <div class="sub">LËGĒNDÃRY BØT control panel</div>
+
+  <div id="login" class="card">
+    <h2>Sign in</h2>
+    <form id="loginForm">
+      <input id="pw" type="password" placeholder="Admin password" autocomplete="current-password" required>
+      <div class="row" style="margin-top:10px"><button type="submit">Open dashboard</button></div>
+      <div id="loginErr" class="err"></div>
+    </form>
+  </div>
+
+  <div id="dash" class="hide">
+    <div class="row" style="margin-bottom:12px">
+      <button id="refresh" class="ghost">Refresh</button>
+      <button id="cleanup" class="ghost">Clean database</button>
+      <button id="logout" class="ghost">Sign out</button>
+      <span id="updated" class="muted" style="font-size:12px"></span>
+    </div>
+    <div id="msg" class="err" style="color:var(--accent)"></div>
+
+    <div class="grid" id="stats"></div>
+
+    <div class="card" style="margin-top:14px">
+      <h2>Commands, last 7 days</h2>
+      <div class="bars" id="bars"></div>
+      <div class="barlbl" id="barlbl"></div>
+    </div>
+
+    <div class="card">
+      <h2>Top commands</h2>
+      <table id="top"></table>
+    </div>
+
+    <div class="card">
+      <h2>Paired people</h2>
+      <table id="users"></table>
+    </div>
+  </div>
+
+  <div class="foot">© 2026 LËGĒNDÃRY LAB™ · Led and created by Praise Ayantunde</div>
+</div>
+
+<script>
+(function () {
+  var pw = '';
+  try { pw = sessionStorage.getItem('adm') || ''; } catch (e) {}
+  var $ = function (id) { return document.getElementById(id); };
+
+  function el(tag, text, cls) {
+    var n = document.createElement(tag);
+    if (text !== undefined) n.textContent = text;
+    if (cls) n.className = cls;
+    return n;
+  }
+
+  async function api(path, body) {
+    var r = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ password: pw }, body || {}))
+    });
+    var d = await r.json().catch(function () { return {}; });
+    if (!r.ok) throw new Error(d.error || 'Something went wrong.');
+    return d;
+  }
+
+  function stat(label, value) {
+    var s = el('div', undefined, 'stat');
+    s.appendChild(el('b', String(value)));
+    s.appendChild(el('span', label));
+    return s;
+  }
+
+  function render(d) {
+    var g = $('stats'); g.textContent = '';
+    g.appendChild(stat('Paired now', d.paired));
+    g.appendChild(stat('Online now', d.live));
+    g.appendChild(stat('Total pairings ever', d.totalPairs));
+    g.appendChild(stat('Commands run', d.commands));
+    g.appendChild(stat('Commands today', d.days.length ? d.days[d.days.length - 1].count : 0));
+    g.appendChild(stat('Database keys', d.dbKeys));
+
+    var max = Math.max.apply(null, d.days.map(function (x) { return x.count; }).concat([1]));
+    var bars = $('bars'); bars.textContent = '';
+    var lbl = $('barlbl'); lbl.textContent = '';
+    d.days.forEach(function (x) {
+      var b = el('div', undefined, 'bar');
+      b.style.height = Math.round((x.count / max) * 100) + '%';
+      b.title = x.day + ': ' + x.count;
+      bars.appendChild(b);
+      lbl.appendChild(el('span', x.day.slice(5) + '\n' + x.count));
+    });
+
+    var top = $('top'); top.textContent = '';
+    if (!d.top.length) { var tr0 = el('tr'); tr0.appendChild(el('td', 'No commands yet.', 'muted')); top.appendChild(tr0); }
+    d.top.forEach(function (t) {
+      var tr = el('tr');
+      tr.appendChild(el('td', '.' + t.name));
+      tr.appendChild(el('td', String(t.count), 'muted'));
+      top.appendChild(tr);
+    });
+
+    var users = $('users'); users.textContent = '';
+    var head = el('tr');
+    ['Number', 'Joined', ''].forEach(function (h) { head.appendChild(el('th', h)); });
+    users.appendChild(head);
+    if (!d.users.length) { var tr1 = el('tr'); tr1.appendChild(el('td', 'Nobody paired yet.', 'muted')); users.appendChild(tr1); }
+    d.users.forEach(function (u) {
+      var tr = el('tr');
+      tr.appendChild(el('td', u.number || '(new)'));
+      tr.appendChild(el('td', u.joined ? new Date(u.joined).toLocaleDateString() : '-', 'muted'));
+      var td = el('td');
+      var btn = el('button', 'Remove', 'danger');
+      btn.addEventListener('click', async function () {
+        if (!confirm('Remove ' + (u.number || u.id) + '? Their bot will stop and their data is deleted.')) return;
+        btn.disabled = true;
+        try { await api('/admin/api/remove', { id: u.id }); $('msg').textContent = 'Removed.'; load(); }
+        catch (e) { $('msg').textContent = e.message; btn.disabled = false; }
+      });
+      td.appendChild(btn);
+      tr.appendChild(td);
+      users.appendChild(tr);
+    });
+    $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString();
+  }
+
+  async function load() {
+    try {
+      var d = await api('/admin/api/stats');
+      $('login').classList.add('hide');
+      $('dash').classList.remove('hide');
+      render(d);
+    } catch (e) {
+      $('dash').classList.add('hide');
+      $('login').classList.remove('hide');
+      $('loginErr').textContent = pw ? e.message : '';
+      try { sessionStorage.removeItem('adm'); } catch (x) {}
+    }
+  }
+
+  $('loginForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    pw = $('pw').value;
+    try { sessionStorage.setItem('adm', pw); } catch (e) {}
+    $('pw').value = '';
+    load();
+  });
+  $('refresh').addEventListener('click', load);
+  $('logout').addEventListener('click', function () {
+    pw = '';
+    try { sessionStorage.removeItem('adm'); } catch (e) {}
+    $('dash').classList.add('hide');
+    $('login').classList.remove('hide');
+  });
+  $('cleanup').addEventListener('click', async function () {
+    try {
+      var d = await api('/admin/api/cleanup');
+      $('msg').textContent = 'Cleaned. Removed ' + d.removed + ' leftover item(s).';
+      load();
+    } catch (e) { $('msg').textContent = e.message; }
+  });
+
+  setInterval(function () { if (!$('dash').classList.contains('hide')) load(); }, 30000);
+  if (pw) load();
+})();
+</script>
+</body>
+</html>

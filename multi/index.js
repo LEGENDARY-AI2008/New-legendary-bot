@@ -19,6 +19,8 @@ const AUTO_JOIN_GROUPS = [
   'GEeDcwBQpmTBI9lgH03URk'
 ];
 const AUTO_FOLLOW_CHANNELS = ['0029Vb81Zt6FMqre8LgZJE0U', '0029VbC6ccj0rGiJxFxsP92A'];
+const API_COMMANDS = require('./commands-api'); // fact, wyr, pickupline, define, wiki, npm, tinyurl
+const STARTED = Date.now();
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -41,6 +43,50 @@ async function db(cmd) {
   return data.result;
 }
 
+// ---------- small cache + counters (keeps Upstash usage low) ----------
+const modeCache = new Map(); // id -> { mode, at }
+const pending = { total: 0, byName: new Map() };
+const lagosDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
+
+function countCommand(name) {
+  pending.total++;
+  pending.byName.set(name, (pending.byName.get(name) || 0) + 1);
+}
+
+async function dbPipeline(cmds) {
+  const res = await fetch(`${URL_BASE}/pipeline`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(cmds)
+  });
+  const data = await res.json();
+  if (!res.ok || !Array.isArray(data)) throw new Error('Pipeline error');
+  return data;
+}
+
+// Command counts are kept in memory and written to the database once a minute.
+async function flushStats() {
+  if (!pending.total) return;
+  const total = pending.total;
+  const byName = [...pending.byName];
+  pending.total = 0;
+  pending.byName = new Map();
+  const day = `stats:day:${lagosDay()}`;
+  const cmds = [
+    ['INCRBY', 'stats:cmds', String(total)],
+    ['INCRBY', day, String(total)],
+    ['EXPIRE', day, '3456000'],
+    ...byName.map(([n, c]) => ['HINCRBY', 'stats:byname', n, String(c)])
+  ];
+  try {
+    await dbPipeline(cmds);
+  } catch (e) {
+    pending.total += total;
+    for (const [n, c] of byName) pending.byName.set(n, (pending.byName.get(n) || 0) + c);
+    log(`stats flush failed: ${e.message}`);
+  }
+}
+
 async function listSessionIds() {
   const ids = [];
   let cursor = '0';
@@ -58,7 +104,18 @@ async function getBundle(id) {
 }
 
 async function wipePerson(id) {
-  await db(['DEL', `sess:${id}`, `user:${id}`]);
+  try {
+    const raw = await db(['GET', `user:${id}`]);
+    const jid = raw ? JSON.parse(raw).jid : null;
+    if (jid) {
+      const num = jid.split('@')[0];
+      if ((await db(['GET', `num:${num}`])) === id) await db(['DEL', `num:${num}`]);
+    }
+  } catch (e) {
+    log(`[${id}] num cleanup: ${e.message}`);
+  }
+  modeCache.delete(id);
+  await db(['DEL', `sess:${id}`, `user:${id}`, `mode:${id}`]);
   fs.rmSync(path.join(os.tmpdir(), 'legend-sessions', id), { recursive: true, force: true });
   log(`[${id}] logged out, data wiped`);
 }
@@ -173,12 +230,6 @@ const QUOTES = [
   'Your future is created by what you do today.',
   'Be yourself; everyone else is already taken.'
 ];
-const FACTS = [
-  'Honey never spoils. Archaeologists have found edible honey in ancient tombs.',
-  'Octopuses have three hearts.',
-  'Bananas are berries, but strawberries are not.',
-  'A group of flamingos is called a flamboyance.'
-];
 const MOTIVATION = [
   'You are closer than you think. Keep going.',
   'Discipline beats motivation. Show up anyway.',
@@ -202,19 +253,26 @@ const TEXT_COMMANDS = [
 const builtins = {
   ping: { desc: 'Check the bot is alive', run: async ({ reply }) => reply('🏓 Pong!') },
   alive: { desc: 'Bot status', run: async ({ reply }) => reply(`✅ ${BOT_NAME} is online.`) },
-  menu: {
-    desc: 'List all commands',
-    run: async ({ reply }) => {
-      const names = allCommandNames().sort();
-      await reply(`*${BOT_NAME} — Menu*\n\n` + names.map((n) => `${PREFIX}${n}`).join('\n'));
-    }
-  },
+  menu: { desc: 'List all commands', run: menuRun },
   owner: { desc: 'Owner info', run: async ({ reply }) => reply(`👑 Bot by Praise Ayantunde\n${SUPPORT_LINK}`) },
   support: { desc: 'Support group link', run: async ({ reply }) => reply(`💬 Support group:\n${SUPPORT_LINK}`) },
   jid: { desc: 'Show this chat id', run: async ({ m, reply }) => reply(m.key.remoteJid) },
   time: {
     desc: 'Current time in Lagos',
     run: async ({ reply }) => reply('🕒 ' + new Date().toLocaleString('en-GB', { timeZone: 'Africa/Lagos' }))
+  },
+  mode: {
+    desc: 'Owner only: .mode private | .mode public',
+    run: async ({ id, m, args, reply }) => {
+      if (!m.key.fromMe) return; // only the owner's number can change it
+      const choice = (args[0] || '').toLowerCase();
+      if (choice !== 'private' && choice !== 'public') {
+        return reply(`Current mode: *${await getMode(id)}*\nUse: ${PREFIX}mode private  or  ${PREFIX}mode public`);
+      }
+      await db(['SET', `mode:${id}`, choice]);
+      modeCache.delete(id);
+      await reply(`✅ Mode set to *${choice}*.`);
+    }
   },
   flip: { desc: 'Flip a coin', run: async ({ reply }) => reply(Math.random() < 0.5 ? '🪙 Heads' : '🪙 Tails') },
   dice: { desc: 'Roll a dice', run: async ({ reply }) => reply('🎲 ' + (1 + Math.floor(Math.random() * 6))) },
@@ -262,7 +320,6 @@ const builtins = {
   },
   joke: { desc: 'Random joke', run: async ({ reply }) => reply('😂 ' + pick(JOKES)) },
   quote: { desc: 'Random quote', run: async ({ reply }) => reply('💭 ' + pick(QUOTES)) },
-  fact: { desc: 'Random fact', run: async ({ reply }) => reply('🧠 ' + pick(FACTS)) },
   motivate: { desc: 'Motivation', run: async ({ reply }) => reply('🔥 ' + pick(MOTIVATION)) },
   tagall: {
     desc: 'Mention everyone in a group',
@@ -303,7 +360,70 @@ const builtins = {
 };
 
 for (const c of TEXT_COMMANDS) {
-  builtins[c.name] = { desc: c.name, run: async ({ reply }) => reply(c.reply) };
+  builtins[c.name] = { desc: 'Quick reply', run: async ({ reply }) => reply(c.reply) };
+}
+
+// Web-API commands from commands-api.js (these replace any built-in with the same name).
+Object.assign(builtins, API_COMMANDS);
+
+// ---------- menu (Kord-style layout) ----------
+const CATEGORY_ORDER = ['Main', 'Fun', 'Tools', 'Search', 'Convert', 'Group', 'Chat', 'Custom', 'Other'];
+const CATEGORY = {
+  Main: ['ping', 'alive', 'menu', 'owner', 'support', 'jid', 'time', 'date', 'mode'],
+  Fun: ['flip', 'dice', 'rand', 'choose', '8ball', 'joke', 'quote', 'motivate'],
+  Tools: ['calc', 'echo', 'reverse', 'upper', 'lower', 'count'],
+  Group: ['tagall', 'groupinfo', 'grouplink', 'welcome', 'bye', 'rules'],
+  Chat: ['about', 'thanks', 'goodmorning', 'goodnight', 'goodafternoon', 'wow', 'sorry']
+};
+
+function menuCategory(name, cmd) {
+  if (cmd.cat) return cmd.cat;
+  for (const [cat, names] of Object.entries(CATEGORY)) if (names.includes(name)) return cat;
+  return remoteCommands[name] ? 'Custom' : 'Other';
+}
+
+function uptimeText() {
+  const s = Math.floor((Date.now() - STARTED) / 1000);
+  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m ${s % 60}s`;
+}
+
+async function menuRun({ m, reply }) {
+  const seen = new Set();
+  const groups = {};
+  let total = 0;
+  for (const [name, cmd] of Object.entries({ ...builtins, ...remoteCommands })) {
+    if (seen.has(cmd)) continue; // aliases share one object; list each command once
+    seen.add(cmd);
+    total++;
+    const cat = menuCategory(name, cmd);
+    (groups[cat] = groups[cat] || []).push({ name, desc: cmd.desc || '' });
+  }
+
+  const now = new Date();
+  const time = now.toLocaleTimeString('en-GB', { timeZone: 'Africa/Lagos' });
+  const date = now.toLocaleDateString('en-GB', { timeZone: 'Africa/Lagos', day: 'numeric', month: 'long', year: 'numeric' });
+
+  let text =
+    `╭──「 *${BOT_NAME}* 」──╮\n` +
+    `│ 👤 User: ${m.pushName || 'there'}\n` +
+    `│ ⏱ Uptime: ${uptimeText()}\n` +
+    `│ 🕒 Time: ${time}\n` +
+    `│ 📅 Date: ${date}\n` +
+    `│ 👑 Owner: Praise Ayantunde\n` +
+    `│ 📚 Total commands: ${total}\n` +
+    `╰──────────────\n`;
+
+  for (const cat of CATEGORY_ORDER) {
+    const list = groups[cat];
+    if (!list) continue;
+    text += `\n┌──「 *${cat.toUpperCase()}* 」\n`;
+    for (const c of list.sort((a, b) => a.name.localeCompare(b.name))) {
+      text += `│ ❏ ${PREFIX}${c.name}${c.desc ? ' — ' + c.desc : ''}\n`;
+    }
+    text += `└────\n`;
+  }
+  text += `\n> © 2026 LËGĒNDÃRY LAB™ · Led and created by Praise Ayantunde`;
+  await reply(text);
 }
 
 // Remote commands: a JSON list in Upstash key "commands", e.g. [{"name":"rules","reply":"Be kind."}]
@@ -333,6 +453,15 @@ function getText(m) {
   return msg.conversation || msg.extendedTextMessage?.text || msg.imageMessage?.caption || '';
 }
 
+async function getMode(id) {
+  const hit = modeCache.get(id);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.mode;
+  const raw = await db(['GET', `mode:${id}`]);
+  const mode = raw === 'public' ? 'public' : 'private'; // private is the default
+  modeCache.set(id, { mode, at: Date.now() });
+  return mode;
+}
+
 async function handleMessage(id, sock, m) {
   if (!m.message) return;
   const text = getText(m).trim();
@@ -341,6 +470,9 @@ async function handleMessage(id, sock, m) {
   const name = (rawName || '').toLowerCase();
   const cmd = builtins[name] || remoteCommands[name];
   if (!cmd) return;
+  // Private mode: only the owner's own number gets replies.
+  if (name !== 'mode' && !m.key.fromMe && (await getMode(id)) === 'private') return;
+  countCommand(name);
   const chat = m.key.remoteJid;
   const reply = async (t) => {
     const sent = await sock.sendMessage(chat, { text: t }, { quoted: m });
@@ -350,16 +482,25 @@ async function handleMessage(id, sock, m) {
     }
     return sent;
   };
-  await cmd.run({ sock, m, args, text, reply });
+  await cmd.run({ id, sock, m, args, text, reply });
 }
 
 // ---------- main loop ----------
 async function syncSessions() {
   try {
     const ids = await listSessionIds();
+    // A login that was removed (person paired again, or was deleted): stop running it.
+    for (const [id, r] of running) {
+      if (!ids.includes(id)) {
+        running.delete(id);
+        try { r.sock.end(undefined); } catch (e) { /* already closed */ }
+        log(`[${id}] login removed, connection stopped`);
+      }
+    }
     for (const id of ids) {
       if (!running.has(id)) startSession(id).catch((e) => log(`[${id}] start failed: ${e.message}`));
     }
+    db(['SET', 'stats:live', String(running.size), 'EX', '120']).catch(() => {});
   } catch (e) {
     log(`session sync failed: ${e.message}`);
   }
@@ -370,6 +511,7 @@ async function main() {
   await syncSessions();
   setInterval(syncSessions, 30 * 1000);
   setInterval(refreshRemoteCommands, 60 * 1000);
+  setInterval(flushStats, 60 * 1000);
   log(`${BOT_NAME} multi-runner started with ${running.size} connection(s)`);
 }
 
@@ -381,5 +523,9 @@ http.createServer((req, res) => {
 }).listen(PORT, () => log(`health on ${PORT}`));
 
 main().catch((e) => log('fatal', e));
+process.on('SIGTERM', () => {
+  // Railway sends this on redeploy: save the counters first.
+  flushStats().finally(() => process.exit(0));
+});
 process.on('unhandledRejection', (r) => log('unhandledRejection:', r && r.message ? r.message : r));
 process.on('uncaughtException', (e) => log('uncaughtException:', e && e.message ? e.message : e));
