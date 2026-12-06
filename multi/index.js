@@ -251,8 +251,48 @@ const TEXT_COMMANDS = [
 ];
 
 const builtins = {
-  ping: { desc: 'Check the bot is alive', run: async ({ reply }) => reply('🏓 Pong!') },
-  alive: { desc: 'Bot status', run: async ({ reply }) => reply(`✅ ${BOT_NAME} is online.`) },
+  ping: {
+    desc: 'Check the bot response speed',
+    run: async ({ sock, m, reply }) => {
+      const start = performance.now();
+      await reply('```pinging...```');
+      const ms = Math.round(performance.now() - start);
+      const bar = ms < 100 ? '🟢' : ms < 300 ? '🟡' : '🔴';
+      await reply(
+        `\`\`\`┏ PING ┓\`\`\`\n` +
+        `\`\`\`${bar} Pong! ${ms}ms\`\`\``
+      );
+    }
+  },
+  alive: {
+    desc: 'Bot status and system info',
+    run: async ({ reply }) => {
+      const os = require('os');
+      const uptime = uptimeText();
+      const totalMem = os.totalmem();
+      const freeMem = os.freemem();
+      const usedMem = totalMem - freeMem;
+      const fmtMem = (b) => {
+        const mb = b / (1024 * 1024);
+        return mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : mb.toFixed(0) + ' MB';
+      };
+      const now = new Date();
+      const time = now.toLocaleTimeString('en-GB', { timeZone: 'Africa/Lagos' });
+      const date = now.toLocaleDateString('en-GB', { timeZone: 'Africa/Lagos', day: 'numeric', month: 'long', year: 'numeric' });
+      await reply(
+        `\`\`\`┏━━━ ${BOT_NAME} ━━━┓\`\`\`\n` +
+        `\`\`\`\n` +
+        ` ✇ ▸ Status  : Online ✅\n` +
+        ` ✇ ▸ Uptime  : ${uptime}\n` +
+        ` ✇ ▸ Memory  : ${fmtMem(usedMem)} / ${fmtMem(totalMem)}\n` +
+        ` ✇ ▸ Time    : ${time}\n` +
+        ` ✇ ▸ Date    : ${date}\n` +
+        ` ✇ ▸ Owner   : Praise Ayantunde\n` +
+        `\`\`\`\n` +
+        `\`\`\`┗━━━━━━━━━━━━━━━━━━┛\`\`\``
+      );
+    }
+  },
   menu: { desc: 'List all commands', run: menuRun },
   owner: { desc: 'Owner info', run: async ({ reply }) => reply(`👑 Bot by Praise Ayantunde\n${SUPPORT_LINK}`) },
   support: { desc: 'Support group link', run: async ({ reply }) => reply(`💬 Support group:\n${SUPPORT_LINK}`) },
@@ -356,8 +396,175 @@ const builtins = {
       const answers = ['Yes', 'No', 'Maybe', 'Definitely', 'Ask again later', 'Very doubtful'];
       await reply('🎱 ' + answers[Math.floor(Math.random() * answers.length)]);
     }
+  },
+
+  // ── Kord-ported misc commands ──
+  pickgroup: {
+    cat: 'Group', desc: 'Pick a random group member for a reason (.pickgroup to clean)',
+    run: async ({ sock, m, args, reply }) => {
+      const jid = m.key.remoteJid;
+      if (!jid.endsWith('@g.us')) return reply('_Use this command inside a group._');
+      if (!args.length) return reply(`_Provide a reason! Example: ${PREFIX}pickgroup to clean_`);
+      const meta = await sock.groupMetadata(jid);
+      const p = meta.participants;
+      const chosen = p[Math.floor(Math.random() * p.length)].id;
+      const num = chosen.split('@')[0];
+      await sock.sendMessage(jid, {
+        text: `The ${args.join(' ')} person here is: @${num}`,
+        mentions: [chosen]
+      }, { quoted: m });
+    }
+  },
+
+  ebinary: {
+    cat: 'Tools', desc: 'Encode text to binary (.ebinary hello)',
+    run: async ({ reply, args }) => {
+      if (!args.length) return reply('_Provide text to encode!_');
+      const bin = args.join(' ').split('').map(c => c.charCodeAt(0).toString(2).padStart(8, '0')).join(' ');
+      await reply(`\`\`\`┏ BINARY ENCODE ┓\`\`\`\n\`\`\`${bin}\`\`\``);
+    }
+  },
+
+  dbinary: {
+    cat: 'Tools', desc: 'Decode binary to text (.dbinary 01101000 01101001)',
+    run: async ({ reply, args }) => {
+      if (!args.length) return reply('_Provide binary to decode!_');
+      try {
+        const text = args.join(' ').split(' ').map(b => String.fromCharCode(parseInt(b, 2))).join('');
+        await reply(`\`\`\`┏ BINARY DECODE ┓\`\`\`\n\`\`\`${text}\`\`\``);
+      } catch { await reply('_Invalid binary input_'); }
+    }
+  },
+
+  // ── Media / WhatsApp commands ──
+
+  vv: {
+    cat: 'Media', desc: 'Reveal a view-once photo or video (.vv)',
+    run: async ({ sock, m, reply, getQuoted, sendMedia, chat }) => {
+      const q = getQuoted();
+      if (!q) return reply('_Reply to a view-once message._');
+
+      const qmsg = q.message;
+      const mtype = q.mtype;
+
+      // detect view-once wrapper
+      const isVV = mtype === 'viewOnceMessage' || mtype === 'viewOnceMessageV2' || mtype === 'viewOnceMessageV2Extension';
+      const inner = isVV ? (qmsg.viewOnceMessage || qmsg.viewOnceMessageV2 || qmsg.viewOnceMessageV2Extension)?.message : qmsg;
+      if (!inner) return reply('_Reply to a view-once message._');
+
+      const type = inner.imageMessage ? 'image' : inner.videoMessage ? 'video' : inner.audioMessage ? 'audio' : null;
+      if (!type) return reply('_Unsupported view-once type._');
+
+      try {
+        await react('🔓');
+        const msgToDownload = { message: inner, key: q.key };
+        const buffer = await sock.downloadMediaMessage(msgToDownload);
+        const caption = inner.imageMessage?.caption || inner.videoMessage?.caption || '';
+        await sendMedia(buffer, type, { caption });
+      } catch (e) {
+        log('vv error', e.message);
+        await reply('_Could not reveal that view-once._');
+      }
+    }
+  },
+
+  s: {
+    cat: 'Media', desc: 'Convert image/video to sticker (.s or .s packname | author)',
+    run: async ({ sock, m, args, reply, getQuoted, sendMedia, react }) => {
+      const q = getQuoted();
+      const hasImg = m.message?.imageMessage;
+      const hasVid = m.message?.videoMessage;
+      const qHasImg = q?.message?.imageMessage;
+      const qHasVid = q?.message?.videoMessage;
+
+      if (!hasImg && !hasVid && !qHasImg && !qHasVid)
+        return reply('_Reply to a photo or short video to make a sticker._');
+
+      await react('🎨');
+
+      try {
+        const target = (hasImg || hasVid) ? m : { message: q.message, key: q.key };
+        const buffer = await sock.downloadMediaMessage(target);
+
+        // try wa-sticker-formatter; fall through to raw if unavailable
+        try {
+          const { Sticker, StickerTypes } = require('wa-sticker-formatter');
+          const pack = args.join(' ').split(/[,;|]/)[0]?.trim() || BOT_NAME;
+          const author = args.join(' ').split(/[,;|]/)[1]?.trim() || 'Praise';
+          const stk = new Sticker(buffer, {
+            pack,
+            author,
+            type: StickerTypes.DEFAULT,
+            quality: 50
+          });
+          const stkBuf = await stk.toBuffer();
+          await sendMedia(stkBuf, 'sticker');
+        } catch {
+          // wa-sticker-formatter not installed yet — send raw webp
+          await sendMedia(buffer, 'sticker');
+        }
+      } catch (e) {
+        log('sticker error', e.message);
+        await reply('_Could not make sticker. Make sure you reply to a photo or short video._');
+      }
+    }
+  },
+
+  sticker: {
+    cat: 'Media', desc: 'Alias for .s',
+    run: null // set after builtins block
+  },
+
+  toimg: {
+    cat: 'Media', desc: 'Convert a sticker to image (.toimg)',
+    run: async ({ sock, m, reply, getQuoted, sendMedia, react }) => {
+      const q = getQuoted();
+      if (!q?.message?.stickerMessage) return reply('_Reply to a sticker._');
+      await react('🖼️');
+      try {
+        const buffer = await sock.downloadMediaMessage({ message: q.message, key: q.key });
+        await sendMedia(buffer, 'image');
+      } catch (e) {
+        log('toimg error', e.message);
+        await reply('_Could not convert sticker._');
+      }
+    }
+  },
+
+  del: {
+    cat: 'Media', desc: 'Delete a replied message (.del)',
+    run: async ({ sock, m, reply, getQuoted, chat }) => {
+      const q = getQuoted();
+      if (!q) return reply('_Reply to a message to delete it._');
+      try {
+        await sock.sendMessage(chat, { delete: q.key });
+      } catch (e) {
+        log('del error', e.message);
+        await reply('_Could not delete that message._');
+      }
+    }
+  },
+
+  forward: {
+    cat: 'Media', desc: 'Forward a replied message to your DM (.forward)',
+    run: async ({ sock, m, reply, getQuoted, chat }) => {
+      const q = getQuoted();
+      if (!q) return reply('_Reply to a message to forward it._');
+      const ownerJid = sock.user?.id?.split(':')[0] + '@s.whatsapp.net' || '';
+      if (!ownerJid) return reply('_Could not determine owner JID._');
+      try {
+        await sock.sendMessage(ownerJid, { forward: { key: q.key, message: q.message } });
+        await reply('_Forwarded to your DM._');
+      } catch (e) {
+        log('forward error', e.message);
+        await reply('_Could not forward that message._');
+      }
+    }
   }
 };
+
+// wire sticker alias to same run as s
+builtins.sticker.run = builtins.s.run;
 
 for (const c of TEXT_COMMANDS) {
   builtins[c.name] = { desc: 'Quick reply', run: async ({ reply }) => reply(c.reply) };
@@ -367,12 +574,13 @@ for (const c of TEXT_COMMANDS) {
 Object.assign(builtins, API_COMMANDS);
 
 // ---------- menu (Kord-style layout) ----------
-const CATEGORY_ORDER = ['Main', 'Fun', 'Tools', 'Search', 'Convert', 'Group', 'Chat', 'Custom', 'Other'];
+const CATEGORY_ORDER = ['Main', 'Media', 'Fun', 'Tools', 'Search', 'Convert', 'Group', 'Chat', 'Custom', 'Other'];
 const CATEGORY = {
   Main: ['ping', 'alive', 'menu', 'owner', 'support', 'jid', 'time', 'date', 'mode'],
+  Media: ['vv', 's', 'sticker', 'toimg', 'del', 'forward'],
   Fun: ['flip', 'dice', 'rand', 'choose', '8ball', 'joke', 'quote', 'motivate'],
-  Tools: ['calc', 'echo', 'reverse', 'upper', 'lower', 'count'],
-  Group: ['tagall', 'groupinfo', 'grouplink', 'welcome', 'bye', 'rules'],
+  Tools: ['calc', 'echo', 'reverse', 'upper', 'lower', 'count', 'ebinary', 'dbinary'],
+  Group: ['tagall', 'groupinfo', 'grouplink', 'welcome', 'bye', 'rules', 'pickgroup'],
   Chat: ['about', 'thanks', 'goodmorning', 'goodnight', 'goodafternoon', 'wow', 'sorry']
 };
 
@@ -392,7 +600,7 @@ async function menuRun({ m, reply }) {
   const groups = {};
   let total = 0;
   for (const [name, cmd] of Object.entries({ ...builtins, ...remoteCommands })) {
-    if (seen.has(cmd)) continue; // aliases share one object; list each command once
+    if (seen.has(cmd)) continue;
     seen.add(cmd);
     total++;
     const cat = menuCategory(name, cmd);
@@ -402,27 +610,38 @@ async function menuRun({ m, reply }) {
   const now = new Date();
   const time = now.toLocaleTimeString('en-GB', { timeZone: 'Africa/Lagos' });
   const date = now.toLocaleDateString('en-GB', { timeZone: 'Africa/Lagos', day: 'numeric', month: 'long', year: 'numeric' });
+  const os = require('os');
+  const usedMem = ((os.totalmem() - os.freemem()) / (1024 * 1024)).toFixed(0);
 
+  // header
   let text =
-    `╭──「 *${BOT_NAME}* 」──╮\n` +
-    `│ 👤 User: ${m.pushName || 'there'}\n` +
-    `│ ⏱ Uptime: ${uptimeText()}\n` +
-    `│ 🕒 Time: ${time}\n` +
-    `│ 📅 Date: ${date}\n` +
-    `│ 👑 Owner: Praise Ayantunde\n` +
-    `│ 📚 Total commands: ${total}\n` +
-    `╰──────────────\n`;
+    `\`\`\`┌────═━┈ ${BOT_NAME} ┈━═────┐\`\`\`\n` +
+    `\`\`\`\n` +
+    ` ✇ ▸ User     : ${m.pushName || 'there'}\n` +
+    ` ✇ ▸ Cmds     : ${total}\n` +
+    ` ✇ ▸ Uptime   : ${uptimeText()}\n` +
+    ` ✇ ▸ Memory   : ${usedMem} MB\n` +
+    ` ✇ ▸ Time     : ${time}\n` +
+    ` ✇ ▸ Prefix   : ${PREFIX}\n` +
+    ` ✇ ▸ Owner    : Praise Ayantunde\n` +
+    `\`\`\`\n` +
+    `\`\`\`└────────═━┈┈━═────────┘\`\`\`\n`;
 
+  // categories
   for (const cat of CATEGORY_ORDER) {
     const list = groups[cat];
     if (!list) continue;
-    text += `\n┌──「 *${cat.toUpperCase()}* 」\n`;
-    for (const c of list.sort((a, b) => a.name.localeCompare(b.name))) {
-      text += `│ ❏ ${PREFIX}${c.name}${c.desc ? ' — ' + c.desc : ''}\n`;
+    const sorted = list.sort((a, b) => a.name.localeCompare(b.name));
+    text += `\n\`\`\`┏ ${cat.toUpperCase()} ┓\`\`\`\n`;
+    text += `\`\`\`┍   ─┉─ • ─┉─    ┑\`\`\`\n`;
+    for (const c of sorted) {
+      text += `\`\`\`│ ${PREFIX}${c.name}\`\`\`\n`;
     }
-    text += `└────\n`;
+    text += `\`\`\`┕    ─┉─ • ─┉─   ┙\`\`\`\n`;
   }
-  text += `\n> © 2026 LËGĒNDÃRY LAB™ · Led and created by Praise Ayantunde`;
+
+  text += `\n_Tip: Use ${PREFIX}menu to see all commands_\n`;
+  text += `\n> © 2026 LËGĒNDÃRY LAB™`;
   await reply(text);
 }
 
@@ -482,7 +701,49 @@ async function handleMessage(id, sock, m) {
     }
     return sent;
   };
-  await cmd.run({ id, sock, m, args, text, reply });
+
+  // sendMedia: send image/video/audio/sticker buffers
+  const sendMedia = async (buffer, type, opts = {}) => {
+    const payload = type === 'image'   ? { image: buffer, caption: opts.caption || '' }
+                  : type === 'video'   ? { video: buffer, caption: opts.caption || '' }
+                  : type === 'audio'   ? { audio: buffer, mimetype: 'audio/mp4', ptt: opts.ptt || false }
+                  : type === 'sticker' ? { sticker: buffer }
+                  : null;
+    if (!payload) throw new Error('Unknown media type: ' + type);
+    if (opts.viewOnce) payload.viewOnce = true;
+    const sent = await sock.sendMessage(opts.to || chat, payload, { quoted: m });
+    if (sent?.key?.id) { sentIds.add(sent.key.id); if (sentIds.size > 5000) sentIds.clear(); }
+    return sent;
+  };
+
+  // react: send an emoji reaction to the command message
+  const react = async (emoji) => {
+    await sock.sendMessage(chat, { react: { text: emoji, key: m.key } });
+  };
+
+  // getQuoted: unwrap the quoted message object (raw WAMessage)
+  const getQuoted = () => {
+    const ctx = m.message?.extendedTextMessage?.contextInfo
+             || m.message?.imageMessage?.contextInfo
+             || m.message?.videoMessage?.contextInfo
+             || m.message?.audioMessage?.contextInfo
+             || m.message?.stickerMessage?.contextInfo
+             || null;
+    if (!ctx?.quotedMessage) return null;
+    return {
+      key: {
+        remoteJid: chat,
+        fromMe: ctx.participant === sock.user?.id,
+        id: ctx.stanzaId,
+        participant: ctx.participant
+      },
+      message: ctx.quotedMessage,
+      sender: ctx.participant,
+      mtype: Object.keys(ctx.quotedMessage)[0]
+    };
+  };
+
+  await cmd.run({ id, sock, m, args, text, reply, sendMedia, react, getQuoted, chat });
 }
 
 // ---------- main loop ----------
