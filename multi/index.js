@@ -219,6 +219,13 @@ async function startSession(id) {
       globalThis.__seen.push(`${type}|${m.key?.fromMe ? 'me' : 'in'}|${(m.key?.id || '').slice(-6)}|${Object.keys(m.message || {})[0] || 'NO-MSG'}`);
       if (globalThis.__seen.length > 15) globalThis.__seen.shift();
 
+      // Empty placeholder from someone else: ask WhatsApp to send the content again.
+      if (m.key?.fromMe === false && !m.message && m.key?.id) {
+        sock.requestPlaceholderResend?.(m.key)
+          .then((rid) => log(`[${id}] placeholder resend requested ${m.key.id.slice(-6)} (${rid})`))
+          .catch((e) => log(`[${id}] placeholder resend failed: ${e.message}`));
+      }
+
       rememberMessage(id, m);
       // 'notify' = messages from others. 'append' = messages the person typed from their own phone.
       const ok = type === 'notify' || (type === 'append' && m.key.fromMe);
