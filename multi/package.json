@@ -1,0 +1,16 @@
+{
+  "name": "legendary-multi",
+  "version": "1.0.0",
+  "main": "index.js",
+  "private": true,
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "baileys": "^7.0.0-rc14",
+    "pino": "^9.3.2"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
