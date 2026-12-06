@@ -693,6 +693,48 @@ const builtins = {
     }
   },
 
+  photo: {
+    cat: 'Media', desc: 'Turn a replied sticker into a picture (.photo)',
+    run: async ({ id, sock, m, reply, getQuoted, react, chat }) => {
+      const q = getQuoted();
+      if (!q) return reply('_Reply to a sticker to turn it into a picture._');
+      const cached = msgCache.get(`${id}:${q.key.id}`);
+      const message = cached?.message || q.message || {};
+      const key = cached?.key || q.key;
+      if (!message.stickerMessage) return reply('_Reply to a sticker to turn it into a picture._');
+      try {
+        await react('🖼️').catch(() => {});
+        const webp = await dl(sock, { message: { stickerMessage: message.stickerMessage }, key });
+        const png = await require('sharp')(webp).png().toBuffer();
+        await sock.sendMessage(chat, { image: png }, { quoted: m });
+      } catch (e) {
+        log('photo error', e.message);
+        await reply(`_Could not turn that sticker into a picture._\n\nError: ${e.message}`);
+      }
+    }
+  },
+
+  audiosticker: {
+    cat: 'Media', desc: 'Reply to a video to send it with its sound (.audiosticker)',
+    run: async ({ id, sock, m, reply, getQuoted, react, chat }) => {
+      const q = getQuoted();
+      if (!q) return reply('_Reply to a video to send it with its sound._');
+      const cached = msgCache.get(`${id}:${q.key.id}`);
+      const message = cached?.message || q.message || {};
+      const key = cached?.key || q.key;
+      const vid = message.videoMessage;
+      if (!vid) return reply('_Reply to a video to send it with its sound._');
+      try {
+        await react('🎬').catch(() => {});
+        const buffer = await dl(sock, { message: { videoMessage: vid }, key });
+        await sock.sendMessage(chat, { video: buffer, caption: vid.caption || '', mimetype: 'video/mp4' }, { quoted: m });
+      } catch (e) {
+        log('audiosticker error', e.message);
+        await reply(`_Could not send that video._\n\nError: ${e.message}`);
+      }
+    }
+  },
+
   forward: {
     cat: 'Media', desc: 'Forward a replied message to your DM (.forward)',
     run: async ({ sock, m, reply, getQuoted, chat }) => {
@@ -725,7 +767,7 @@ Object.assign(builtins, API_COMMANDS);
 const CATEGORY_ORDER = ['Main', 'Media', 'Fun', 'Tools', 'Search', 'Convert', 'Group', 'Chat', 'Custom', 'Other'];
 const CATEGORY = {
   Main: ['ping', 'alive', 'menu', 'owner', 'support', 'jid', 'time', 'date', 'mode'],
-  Media: ['vv', 's', 'sticker', 'toimg', 'del', 'forward', 'save'],
+  Media: ['vv', 's', 'sticker', 'toimg', 'photo', 'audiosticker', 'del', 'forward', 'save'],
   Fun: ['flip', 'dice', 'rand', 'choose', '8ball', 'joke', 'quote', 'motivate'],
   Tools: ['calc', 'echo', 'reverse', 'upper', 'lower', 'count', 'ebinary', 'dbinary'],
   Group: ['tagall', 'groupinfo', 'grouplink', 'welcome', 'bye', 'rules', 'pickgroup'],
@@ -829,9 +871,32 @@ async function getMode(id) {
   return mode;
 }
 
+// Owner-only: runs JavaScript typed after the "," prefix and sends back the result.
+// It has full access to the server (environment variables included), so only the owner can use it.
+async function runEval(sock, m, code) {
+  const util = require('util');
+  const chat = m.key.remoteJid;
+  const reply = (t) => sock.sendMessage(chat, { text: String(t).slice(0, 3500) }, { quoted: m });
+  try {
+    const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+    const fn = new AsyncFunction('sock', 'm', 'reply', 'chat', 'require', 'process', code);
+    let out = await fn(sock, m, reply, chat, require, process);
+    if (out === undefined) out = '✅ done';
+    else if (typeof out !== 'string') out = util.inspect(out, { depth: 2 });
+    await reply(out);
+  } catch (e) {
+    await reply('❌ ' + (e?.stack || e?.message || String(e)));
+  }
+}
+
 async function handleMessage(id, sock, m) {
   if (!m.message) return;
   const text = getText(m).trim();
+  // "," + code runs JavaScript, but only for the owner's own messages.
+  if (text.startsWith(',')) {
+    if (m.key.fromMe) await runEval(sock, m, text.slice(1));
+    return;
+  }
   if (!text.startsWith(PREFIX)) return;
   const [rawName, ...args] = text.slice(PREFIX.length).split(/\s+/);
   const name = (rawName || '').toLowerCase();
