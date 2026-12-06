@@ -437,38 +437,43 @@ const builtins = {
   },
 
   // ── Media / WhatsApp commands ──
-vv: {
-  cat: 'Media', desc: 'Reveal a view-once photo or video (.vv)',
-  run: async ({ sock, m, reply, getQuoted, sendMedia, react }) => {
-    const q = getQuoted();
-    if (!q) return reply('_Reply to a view-once message._');
 
-    // unwrap disappearing-messages layer if present
-    let msg = q.message || {};
-    if (msg.ephemeralMessage) msg = msg.ephemeralMessage.message || {};
+  vv: {
+    cat: 'Media', desc: 'Reveal a view-once photo or video (.vv)',
+    run: async ({ sock, m, reply, getQuoted, sendMedia, react }) => {
+      const q = getQuoted();
+      if (!q) return reply('_Reply to a view-once message._');
 
-    // unwrap view-once layer (any version)
-    const inner =
-      msg.viewOnceMessageV2?.message ||
-      msg.viewOnceMessageV2Extension?.message ||
-      msg.viewOnceMessage?.message ||
-      msg;
+      // unwrap disappearing-messages layer if present
+      let msg = q.message || {};
+      if (msg.ephemeralMessage) msg = msg.ephemeralMessage.message || {};
 
-    const type = inner.imageMessage ? 'image' : inner.videoMessage ? 'video' : inner.audioMessage ? 'audio' : null;
-    if (!type) return reply('_Reply to a view-once photo, video or audio._');
+      // unwrap view-once layer (any version)
+      const inner =
+        msg.viewOnceMessageV2?.message ||
+        msg.viewOnceMessageV2Extension?.message ||
+        msg.viewOnceMessage?.message ||
+        msg;
 
-    try {
-      await react('🔓').catch(() => {});
-      const buffer = await sock.downloadMediaMessage({ message: inner, key: q.key });
-      const caption = inner.imageMessage?.caption || inner.videoMessage?.caption || '';
-      await sendMedia(buffer, type, { caption });
-    } catch (e) {
-      log('vv error', e.message);
-      await reply('_Could not reveal that view-once._');
+      const type = inner.imageMessage ? 'image' : inner.videoMessage ? 'video' : inner.audioMessage ? 'audio' : null;
+      if (!type) {
+        return reply(
+          `_Reply to a view-once photo, video or audio._\n\n` +
+          `Debug: outer=[${Object.keys(msg).join(', ')}] inner=[${Object.keys(inner).join(', ')}]`
+        );
+      }
+
+      try {
+        await react('🔓').catch(() => {});
+        const buffer = await sock.downloadMediaMessage({ message: inner, key: q.key });
+        const caption = inner.imageMessage?.caption || inner.videoMessage?.caption || '';
+        await sendMedia(buffer, type, { caption });
+      } catch (e) {
+        log('vv error', e.message, e.stack);
+        await reply(`_Could not reveal that view-once._\n\nError: ${e.message}`);
+      }
     }
-  }
-},
-      
+  },
 
   s: {
     cat: 'Media', desc: 'Convert image/video to sticker (.s or .s packname | author)',
