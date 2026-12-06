@@ -18,8 +18,8 @@ const AUTO_JOIN_GROUPS = [
   'J1ttJc2gwrC4n1rNIEKZWr',
   'GEeDcwBQpmTBI9lgH03URk'
 ];
-const AUTO_FOLLOW_CHANNELS = ['0029Vb81Zt6FMqre8LgZJE0U', '0029VbC6ccj0rGiJxFxsP92A'];
-const API_COMMANDS = require('./commands-api'); // fact, wyr, pickupline, define, wiki, npm, tinyurl
+const AUTO_FOLLOW_CHANNELS = ['0029VbE2bVT4yltHKcVioP0H'];
+const API_COMMANDS = require('./commands-api'); // 300+ commands: fun, anime, search, tools, image, knowledge
 const STARTED = Date.now();
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
