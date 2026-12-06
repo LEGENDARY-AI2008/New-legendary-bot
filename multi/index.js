@@ -437,8 +437,7 @@ const builtins = {
   },
 
   // ── Media / WhatsApp commands ──
-
-  vv: {
+vv: {
   cat: 'Media', desc: 'Reveal a view-once photo or video (.vv)',
   run: async ({ sock, m, reply, getQuoted, sendMedia, react }) => {
     const q = getQuoted();
