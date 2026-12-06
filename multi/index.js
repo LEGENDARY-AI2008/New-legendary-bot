@@ -66,6 +66,7 @@ async function wipePerson(id) {
 // ---------- running connections ----------
 const running = new Map(); // id -> { sock }
 const saveTimers = new Map();
+const sentIds = new Set(); // ids of messages the bot sent, so it never answers itself
 
 function scheduleSave(id, dir) {
   clearTimeout(saveTimers.get(id));
@@ -129,8 +130,12 @@ async function startSession(id) {
   });
 
   sock.ev.on('messages.upsert', ({ messages, type }) => {
-    if (type !== 'notify') return;
-    for (const m of messages) handleMessage(id, sock, m).catch((e) => log(`[${id}] cmd error: ${e.message}`));
+    for (const m of messages) {
+      // 'notify' = messages from others. 'append' = messages the person typed from their own phone.
+      const ok = type === 'notify' || (type === 'append' && m.key.fromMe);
+      if (!ok || !m.key || sentIds.has(m.key.id)) continue;
+      handleMessage(id, sock, m).catch((e) => log(`[${id}] cmd error: ${e.message}`));
+    }
   });
 }
 
@@ -153,6 +158,47 @@ async function onOpen(id, sock) {
 }
 
 // ---------- commands ----------
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+
+const JOKES = [
+  "Why don't skeletons fight each other? They don't have the guts.",
+  'I asked my phone for a joke. It said "low battery".',
+  'Why did the scarecrow win an award? He was outstanding in his field.',
+  'My wallet is like an onion. Opening it makes me cry.',
+  'I would tell you a joke about the ceiling, but it is too high.'
+];
+const QUOTES = [
+  'Small steps every day add up to big results.',
+  'Do not wait for the perfect moment. Take the moment and make it perfect.',
+  'Your future is created by what you do today.',
+  'Be yourself; everyone else is already taken.'
+];
+const FACTS = [
+  'Honey never spoils. Archaeologists have found edible honey in ancient tombs.',
+  'Octopuses have three hearts.',
+  'Bananas are berries, but strawberries are not.',
+  'A group of flamingos is called a flamboyance.'
+];
+const MOTIVATION = [
+  'You are closer than you think. Keep going.',
+  'Discipline beats motivation. Show up anyway.',
+  'Progress, not perfection.'
+];
+
+// Simple text replies, built in. Edit them in code, or add more in the database under "commands".
+const TEXT_COMMANDS = [
+  { name: 'rules', reply: 'Group rules: respect everyone, no spam, no insults. Admins decide the rest.' },
+  { name: 'about', reply: `${'LËGĒNDÃRY BØT'} — a WhatsApp bot for groups and fun. Type .menu to see commands.` },
+  { name: 'thanks', reply: 'You are welcome! 🙏' },
+  { name: 'goodmorning', reply: 'Good morning! ☀️ Have a blessed day.' },
+  { name: 'goodnight', reply: 'Good night! 🌙 Rest well.' },
+  { name: 'goodafternoon', reply: 'Good afternoon! 🌤️' },
+  { name: 'welcome', reply: 'Welcome to the group! 🎉 Say hi and read the rules with .rules' },
+  { name: 'bye', reply: 'Bye for now! 👋' },
+  { name: 'wow', reply: 'Wow! 😮' },
+  { name: 'sorry', reply: 'No problem at all. 🙂' }
+];
+
 const builtins = {
   ping: { desc: 'Check the bot is alive', run: async ({ reply }) => reply('🏓 Pong!') },
   alive: { desc: 'Bot status', run: async ({ reply }) => reply(`✅ ${BOT_NAME} is online.`) },
@@ -170,6 +216,83 @@ const builtins = {
     desc: 'Current time in Lagos',
     run: async ({ reply }) => reply('🕒 ' + new Date().toLocaleString('en-GB', { timeZone: 'Africa/Lagos' }))
   },
+  flip: { desc: 'Flip a coin', run: async ({ reply }) => reply(Math.random() < 0.5 ? '🪙 Heads' : '🪙 Tails') },
+  dice: { desc: 'Roll a dice', run: async ({ reply }) => reply('🎲 ' + (1 + Math.floor(Math.random() * 6))) },
+  rand: {
+    desc: 'Random number: .rand 1 100',
+    run: async ({ args, reply }) => {
+      const a = parseInt(args[0], 10) || 1;
+      const b = parseInt(args[1], 10) || 100;
+      const lo = Math.min(a, b);
+      const hi = Math.max(a, b);
+      await reply('🔢 ' + (lo + Math.floor(Math.random() * (hi - lo + 1))));
+    }
+  },
+  choose: {
+    desc: 'Pick one: .choose a|b|c',
+    run: async ({ args, reply }) => {
+      const opts = args.join(' ').split('|').map((s) => s.trim()).filter(Boolean);
+      await reply(opts.length ? '🎯 ' + opts[Math.floor(Math.random() * opts.length)] : 'Use: .choose a|b|c');
+    }
+  },
+  calc: {
+    desc: 'Calculator: .calc 2+2*3',
+    run: async ({ args, reply }) => {
+      const expr = args.join(' ').trim();
+      if (!expr || !/^[0-9+\-*/().%\s]+$/.test(expr)) return reply('Use numbers and + - * / ( ) only. Example: .calc 2+2*3');
+      try {
+        const result = Function(`"use strict"; return (${expr});`)();
+        await reply(`🧮 ${expr} = ${result}`);
+      } catch (e) {
+        await reply('Could not calculate that.');
+      }
+    }
+  },
+  echo: { desc: 'Repeat text', run: async ({ args, reply }) => reply(args.join(' ') || 'Give me something to repeat.') },
+  reverse: { desc: 'Reverse text', run: async ({ args, reply }) => reply([...args.join(' ')].reverse().join('') || 'Give me text.') },
+  upper: { desc: 'UPPERCASE text', run: async ({ args, reply }) => reply(args.join(' ').toUpperCase() || 'Give me text.') },
+  lower: { desc: 'lowercase text', run: async ({ args, reply }) => reply(args.join(' ').toLowerCase() || 'Give me text.') },
+  count: {
+    desc: 'Count words',
+    run: async ({ args, reply }) => reply(`📝 ${args.join(' ').split(/\s+/).filter(Boolean).length} word(s)`)
+  },
+  date: {
+    desc: "Today's date",
+    run: async ({ reply }) => reply('📅 ' + new Date().toLocaleDateString('en-GB', { timeZone: 'Africa/Lagos', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))
+  },
+  joke: { desc: 'Random joke', run: async ({ reply }) => reply('😂 ' + pick(JOKES)) },
+  quote: { desc: 'Random quote', run: async ({ reply }) => reply('💭 ' + pick(QUOTES)) },
+  fact: { desc: 'Random fact', run: async ({ reply }) => reply('🧠 ' + pick(FACTS)) },
+  motivate: { desc: 'Motivation', run: async ({ reply }) => reply('🔥 ' + pick(MOTIVATION)) },
+  tagall: {
+    desc: 'Mention everyone in a group',
+    run: async ({ sock, m, args, reply }) => {
+      const jid = m.key.remoteJid;
+      if (!jid.endsWith('@g.us')) return reply('Use this command inside a group.');
+      const meta = await sock.groupMetadata(jid);
+      const ids = meta.participants.map((p) => p.id);
+      const text = (args.join(' ') || '📢 Attention everyone') + '\n\n' + ids.map((p) => '@' + p.split('@')[0]).join(' ');
+      await sock.sendMessage(jid, { text, mentions: ids }, { quoted: m });
+    }
+  },
+  groupinfo: {
+    desc: 'Group details',
+    run: async ({ sock, m, reply }) => {
+      const jid = m.key.remoteJid;
+      if (!jid.endsWith('@g.us')) return reply('Use this command inside a group.');
+      const meta = await sock.groupMetadata(jid);
+      await reply(`👥 *${meta.subject}*\nMembers: ${meta.participants.length}\n\n${meta.desc || 'No description.'}`);
+    }
+  },
+  grouplink: {
+    desc: 'Group invite link',
+    run: async ({ sock, m, reply }) => {
+      const jid = m.key.remoteJid;
+      if (!jid.endsWith('@g.us')) return reply('Use this command inside a group.');
+      const code = await sock.groupInviteCode(jid);
+      await reply('🔗 https://chat.whatsapp.com/' + code);
+    }
+  },
   '8ball': {
     desc: 'Ask the magic 8-ball',
     run: async ({ reply }) => {
@@ -178,6 +301,10 @@ const builtins = {
     }
   }
 };
+
+for (const c of TEXT_COMMANDS) {
+  builtins[c.name] = { desc: c.name, run: async ({ reply }) => reply(c.reply) };
+}
 
 // Remote commands: a JSON list in Upstash key "commands", e.g. [{"name":"rules","reply":"Be kind."}]
 let remoteCommands = {};
@@ -215,7 +342,14 @@ async function handleMessage(id, sock, m) {
   const cmd = builtins[name] || remoteCommands[name];
   if (!cmd) return;
   const chat = m.key.remoteJid;
-  const reply = (t) => sock.sendMessage(chat, { text: t }, { quoted: m });
+  const reply = async (t) => {
+    const sent = await sock.sendMessage(chat, { text: t }, { quoted: m });
+    if (sent?.key?.id) {
+      sentIds.add(sent.key.id);
+      if (sentIds.size > 5000) sentIds.clear();
+    }
+    return sent;
+  };
   await cmd.run({ sock, m, args, text, reply });
 }
 
