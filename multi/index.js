@@ -137,6 +137,21 @@ function rememberMessage(id, m) {
   if (msgCache.size > 500) msgCache.delete(msgCache.keys().next().value);
 }
 
+// Newest cached view-once in the same chat, used when the exact ID is not found.
+function findRecentViewOnce(id, chatJid) {
+  let best = null;
+  for (const [k, v] of msgCache) {
+    if (!k.startsWith(`${id}:`)) continue;
+    if (v.key?.remoteJid !== chatJid) continue;
+    const msg = v.message || {};
+    const isVO =
+      msg.viewOnceMessage || msg.viewOnceMessageV2 || msg.viewOnceMessageV2Extension ||
+      msg.imageMessage?.viewOnce || msg.videoMessage?.viewOnce;
+    if (isVO) best = v; // Map keeps insertion order, so the last match is the newest
+  }
+  return best;
+}
+
 function scheduleSave(id, dir) {
   clearTimeout(saveTimers.get(id));
   saveTimers.set(id, setTimeout(() => saveBundle(id, dir).catch((e) => log(`[${id}] save failed: ${e.message}`)), 3000));
@@ -464,7 +479,12 @@ const builtins = {
       const q = getQuoted();
       if (!q) return reply('_Reply to a view-once message._');
 
-      const cached = msgCache.get(`${id}:${q.key.id}`);
+      let cached = msgCache.get(`${id}:${q.key.id}`);
+      let fallback = false;
+      if (!cached) {
+        cached = findRecentViewOnce(id, q.key.remoteJid);
+        fallback = !!cached;
+      }
       const source = cached?.message || q.message || {};
       const key = cached?.key || q.key;
 
@@ -483,9 +503,12 @@ const builtins = {
 
       // Debug info, sent back to the chat.
       const mediaNode = inner[type + 'Message'] || {};
+      const recent = [...msgCache.keys()].slice(-3).map((k) => k.split(':').pop()).join(', ');
       const debug =
         `\n\n_Debug:_\n` +
-        `cache: ${cached ? 'HIT' : 'MISS'} (size ${msgCache.size})\n` +
+        `target id: ${q.key.id}\n` +
+        `cache: ${cached ? (fallback ? 'FALLBACK (newest view-once in chat)' : 'HIT') : 'MISS'} (size ${msgCache.size})\n` +
+        `last 3 cached ids: ${recent || '-'}\n` +
         `outer keys: ${Object.keys(msg).join(', ') || '-'}\n` +
         `inner keys: ${Object.keys(inner).join(', ') || '-'}\n` +
         `type: ${type || 'none'}\n` +
