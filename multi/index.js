@@ -220,7 +220,7 @@ async function startSession(id) {
       if (globalThis.__seen.length > 15) globalThis.__seen.shift();
 
       // Empty placeholder from someone else: ask WhatsApp to send the content again.
-      if (m.key?.fromMe === false && !m.message && m.key?.id) {
+      if (!m.message && m.key?.id) {
         sock.requestPlaceholderResend?.(m.key)
           .then((rid) => log(`[${id}] placeholder resend requested ${m.key.id.slice(-6)} (${rid})`))
           .catch((e) => log(`[${id}] placeholder resend failed: ${e.message}`));
