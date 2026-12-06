@@ -186,7 +186,9 @@ async function startSession(id) {
     markOnlineOnConnect: false,
     syncFullHistory: false,
     shouldSyncHistoryMessage: () => false,
-    browser: [BOT_NAME, 'Chrome', '1.0']
+    browser: [BOT_NAME, 'Chrome', '1.0'],
+    // Lets Baileys resend messages it stored, when WhatsApp asks for a retry.
+    getMessage: async (key) => msgCache.get(`${id}:${key.id}`)?.message || undefined
   });
   running.set(id, { sock });
 
