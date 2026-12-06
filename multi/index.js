@@ -619,6 +619,49 @@ const builtins = {
     }
   },
 
+  save: {
+    cat: 'Media', desc: 'Save a status or media you reply to (.save)',
+    run: async ({ id, sock, reply, getQuoted, sendMedia, react }) => {
+      const q = getQuoted();
+      if (!q) return reply('_Reply to a status or media message to save it._');
+
+      // Prefer the full copy the bot cached when the message arrived.
+      const cached = msgCache.get(`${id}:${q.key.id}`);
+      const source = cached?.message || q.message || {};
+      const key = cached?.key || q.key;
+
+      let msg = source;
+      if (msg.ephemeralMessage) msg = msg.ephemeralMessage.message || {};
+
+      const inner =
+        msg.viewOnceMessageV2?.message ||
+        msg.viewOnceMessageV2Extension?.message ||
+        msg.viewOnceMessage?.message ||
+        msg;
+
+      const type = inner.imageMessage ? 'image' : inner.videoMessage ? 'video' : inner.audioMessage ? 'audio' : null;
+      if (!type) return reply('_That message has no photo, video or audio to save._');
+
+      try {
+        await react('💾').catch(() => {});
+        const buffer = await sock.downloadMediaMessage({ message: inner, key });
+        const caption = inner.imageMessage?.caption || inner.videoMessage?.caption || '';
+        const ownerDm = sock.user.id.split(':')[0].split('@')[0] + '@s.whatsapp.net';
+        const payload = type === 'image' ? { image: buffer, caption }
+                      : type === 'video' ? { video: buffer, caption }
+                      : { audio: buffer, mimetype: 'audio/mp4' };
+        await sock.sendMessage(ownerDm, payload);
+        if (q.key.remoteJid !== ownerDm) await reply('_Saved. Sent to your DM._');
+      } catch (e) {
+        log('save error', e.message);
+        const hint = cached
+          ? ''
+          : '\n\nThe bot did not see this message when it was posted, so it has no full copy.';
+        await reply(`_Could not save that._\n\nError: ${e.message}${hint}`);
+      }
+    }
+  },
+
   forward: {
     cat: 'Media', desc: 'Forward a replied message to your DM (.forward)',
     run: async ({ sock, m, reply, getQuoted, chat }) => {
@@ -651,7 +694,7 @@ Object.assign(builtins, API_COMMANDS);
 const CATEGORY_ORDER = ['Main', 'Media', 'Fun', 'Tools', 'Search', 'Convert', 'Group', 'Chat', 'Custom', 'Other'];
 const CATEGORY = {
   Main: ['ping', 'alive', 'menu', 'owner', 'support', 'jid', 'time', 'date', 'mode'],
-  Media: ['vv', 's', 'sticker', 'toimg', 'del', 'forward'],
+  Media: ['vv', 's', 'sticker', 'toimg', 'del', 'forward', 'save'],
   Fun: ['flip', 'dice', 'rand', 'choose', '8ball', 'joke', 'quote', 'motivate'],
   Tools: ['calc', 'echo', 'reverse', 'upper', 'lower', 'count', 'ebinary', 'dbinary'],
   Group: ['tagall', 'groupinfo', 'grouplink', 'welcome', 'bye', 'rules', 'pickgroup'],
