@@ -8,7 +8,10 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const pino = require('pino');
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = require('baileys');
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadMediaMessage } = require('baileys');
+
+// Download media with the Baileys helper (the socket object no longer has this method).
+const dl = (sock, msg) => downloadMediaMessage(msg, 'buffer', {}, { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage });
 
 const PREFIX = process.env.PREFIX || '.';
 const BOT_NAME = process.env.BOT_NAME || 'LËGĒNDÃRY BØT';
@@ -534,7 +537,7 @@ const builtins = {
 
       try {
         await react('🔓').catch(() => {});
-        const buffer = await sock.downloadMediaMessage({ message: inner, key });
+        const buffer = await dl(sock, { message: inner, key });
         const caption = inner.imageMessage?.caption || inner.videoMessage?.caption || '';
         await sendMedia(buffer, type, { caption });
       } catch (e) {
@@ -560,7 +563,7 @@ const builtins = {
 
       try {
         const target = (hasImg || hasVid) ? m : { message: q.message, key: q.key };
-        const buffer = await sock.downloadMediaMessage(target);
+        const buffer = await dl(sock, target);
 
         // try wa-sticker-formatter; fall through to raw if unavailable
         try {
@@ -598,7 +601,7 @@ const builtins = {
       if (!q?.message?.stickerMessage) return reply('_Reply to a sticker._');
       await react('🖼️');
       try {
-        const buffer = await sock.downloadMediaMessage({ message: q.message, key: q.key });
+        const buffer = await dl(sock, { message: q.message, key: q.key });
         await sendMedia(buffer, 'image');
       } catch (e) {
         log('toimg error', e.message);
@@ -646,7 +649,7 @@ const builtins = {
 
       try {
         await react('💾').catch(() => {});
-        const buffer = await sock.downloadMediaMessage({ message: inner, key });
+        const buffer = await dl(sock, { message: inner, key });
         const caption = inner.imageMessage?.caption || inner.videoMessage?.caption || '';
         const ownerDm = sock.user.id.split(':')[0].split('@')[0] + '@s.whatsapp.net';
         const payload = type === 'image' ? { image: buffer, caption }
