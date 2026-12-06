@@ -224,6 +224,20 @@ async function startSession(id) {
       globalThis.__seen.push(`${type}|${m.key?.fromMe ? 'me' : 'in'}|${(m.key?.id || '').slice(-6)}|${Object.keys(m.message || {})[0] || 'NO-MSG'}`);
       if (globalThis.__seen.length > 15) globalThis.__seen.shift();
 
+      // Record view-once arrivals and whether their media keys were present.
+      {
+        const top = m.message || {};
+        const vo = top.viewOnceMessage?.message || top.viewOnceMessageV2?.message || top.viewOnceMessageV2Extension?.message || top;
+        const mt = vo.imageMessage ? 'imageMessage' : vo.videoMessage ? 'videoMessage' : null;
+        const isVo = !!(top.viewOnceMessage || top.viewOnceMessageV2 || top.viewOnceMessageV2Extension || (mt && vo[mt]?.viewOnce));
+        if (isVo) {
+          const node = mt ? vo[mt] : {};
+          globalThis.__vo = globalThis.__vo || [];
+          globalThis.__vo.push(`${m.key?.id?.slice(-6)}|${type}|${m.key?.fromMe ? 'me' : 'in'}|${mt || '-'}|key:${!!node.mediaKey}|path:${!!node.directPath}|url:${!!node.url}`);
+          if (globalThis.__vo.length > 10) globalThis.__vo.shift();
+        }
+      }
+
       // Empty placeholder from someone else: ask WhatsApp to send the content again.
       if (!m.message && m.key?.id) {
         sock.requestPlaceholderResend?.(m.key)
@@ -531,7 +545,8 @@ const builtins = {
         `has directPath: ${!!mediaNode.directPath}\n` +
         `has mediaKey: ${!!mediaNode.mediaKey}\n` +
         `has url: ${!!mediaNode.url}\n` +
-        `seen (last 15 upserts): ${(globalThis.__seen || []).join(' ; ') || 'none'}`;
+        `seen (last 15 upserts): ${(globalThis.__seen || []).join(' ; ') || 'none'}\n` +
+        `view-once arrivals: ${(globalThis.__vo || []).join(' ; ') || 'none'}`;
 
       if (!type) return reply('_Reply to a view-once photo, video or audio._' + debug);
 
