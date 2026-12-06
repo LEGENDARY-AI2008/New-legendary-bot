@@ -125,6 +125,14 @@ const running = new Map(); // id -> { sock }
 const saveTimers = new Map();
 const sentIds = new Set(); // ids of messages the bot sent, so it never answers itself
 
+// Full copies of recent incoming messages, so .vv can read media keys later.
+const msgCache = new Map(); // `${id}:${messageId}` -> full WAMessage, last 500
+
+function rememberMessage(id, m) {
+  msgCache.set(`${id}:${m.key.id}`, m);
+  if (msgCache.size > 500) msgCache.delete(msgCache.keys().next().value);
+}
+
 function scheduleSave(id, dir) {
   clearTimeout(saveTimers.get(id));
   saveTimers.set(id, setTimeout(() => saveBundle(id, dir).catch((e) => log(`[${id}] save failed: ${e.message}`)), 3000));
@@ -188,6 +196,7 @@ async function startSession(id) {
 
   sock.ev.on('messages.upsert', ({ messages, type }) => {
     for (const m of messages) {
+      if (m.key?.id && m.message) rememberMessage(id, m);
       // 'notify' = messages from others. 'append' = messages the person typed from their own phone.
       const ok = type === 'notify' || (type === 'append' && m.key.fromMe);
       if (!ok || !m.key || sentIds.has(m.key.id)) continue;
@@ -440,12 +449,17 @@ const builtins = {
 
   vv: {
     cat: 'Media', desc: 'Reveal a view-once photo or video (.vv)',
-    run: async ({ sock, m, reply, getQuoted, sendMedia, react }) => {
+    run: async ({ id, sock, reply, getQuoted, sendMedia, react }) => {
       const q = getQuoted();
       if (!q) return reply('_Reply to a view-once message._');
 
+      // Prefer the full copy the bot saved when the message arrived.
+      const cached = msgCache.get(`${id}:${q.key.id}`);
+      const source = cached?.message || q.message || {};
+      const key = cached?.key || q.key;
+
       // unwrap disappearing-messages layer if present
-      let msg = q.message || {};
+      let msg = source;
       if (msg.ephemeralMessage) msg = msg.ephemeralMessage.message || {};
 
       // unwrap view-once layer (any version)
@@ -456,21 +470,19 @@ const builtins = {
         msg;
 
       const type = inner.imageMessage ? 'image' : inner.videoMessage ? 'video' : inner.audioMessage ? 'audio' : null;
-      if (!type) {
-        return reply(
-          `_Reply to a view-once photo, video or audio._\n\n` +
-          `Debug: outer=[${Object.keys(msg).join(', ')}] inner=[${Object.keys(inner).join(', ')}]`
-        );
-      }
+      if (!type) return reply('_Reply to a view-once photo, video or audio._');
 
       try {
         await react('🔓').catch(() => {});
-        const buffer = await sock.downloadMediaMessage({ message: inner, key: q.key });
+        const buffer = await sock.downloadMediaMessage({ message: inner, key });
         const caption = inner.imageMessage?.caption || inner.videoMessage?.caption || '';
         await sendMedia(buffer, type, { caption });
       } catch (e) {
         log('vv error', e.message, e.stack);
-        await reply(`_Could not reveal that view-once._\n\nError: ${e.message}`);
+        const hint = cached
+          ? ''
+          : '\n\nI had not seen that message since the bot last started, so I only had WhatsApp\'s partial copy. Try a view-once that arrives after a restart.';
+        await reply(`_Could not reveal that view-once._\n\nError: ${e.message}${hint}`);
       }
     }
   },
