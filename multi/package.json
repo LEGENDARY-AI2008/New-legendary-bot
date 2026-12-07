@@ -9,7 +9,9 @@
   "dependencies": {
     "baileys": "git+https://lyfe00011-admin@bitbucket.org/lyfe00011/baileys.git",
     "pino": "^9.3.2",
-    "wa-sticker-formatter": "^4.1.3"
+    "sharp": "^0.34.5",
+    "wa-sticker-formatter": "^4.1.3",
+    "google-tts-api": "^2.0.2"
   },
   "engines": {
     "node": ">=20.0.0"
