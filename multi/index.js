@@ -732,243 +732,55 @@ const builtins = {
   },
 
   audiosticker: {
-    cat: 'Media', desc: 'Reply to a video to send it with its sound (.audiosticker)',
+    cat: 'Media', desc: 'Turn a replied video into an audio sticker (.audiosticker)',
     run: async ({ id, sock, m, reply, getQuoted, react, chat }) => {
       const q = getQuoted();
-      if (!q) return reply('_Reply to a video to send it with its sound._');
+      if (!q) return reply('_Reply to a video to make an audio sticker._');
       const cached = msgCache.get(`${id}:${q.key.id}`);
       const message = cached?.message || q.message || {};
       const key = cached?.key || q.key;
       const vid = message.videoMessage;
-      if (!vid) return reply('_Reply to a video to send it with its sound._');
+      if (!vid) return reply('_Reply to a video to make an audio sticker._');
+
+      const { execFile } = require('child_process');
+      const run = require('util').promisify(execFile);
+      const ffmpeg = require('ffmpeg-static');
+      const tmp = path.join(os.tmpdir(), `as-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
       try {
         await react('🎬').catch(() => {});
-        const buffer = await dl(sock, { message: { videoMessage: vid }, key });
-        await sock.sendMessage(chat, { video: buffer, caption: vid.caption || '', mimetype: 'video/mp4' }, { quoted: m });
+        const video = await dl(sock, { message: { videoMessage: vid }, key });
+        await fs.promises.writeFile(`${tmp}.mp4`, video);
+
+        // Short animated sticker (no sound, WhatsApp stickers can't hold audio).
+        await run(ffmpeg, ['-y', '-i', `${tmp}.mp4`, '-t', '6', '-an',
+          '-vf', 'scale=512:512:force_original_aspect_ratio=decrease,fps=15,pad=512:512:-1:-1:color=0x00000000',
+          '-vcodec', 'libwebp', '-loop', '0', '-q:v', '50', `${tmp}.webp`]);
+        const webp = await fs.promises.readFile(`${tmp}.webp`);
+
+        // The video's sound, first 15 seconds, as a voice note. Skipped if the video is silent.
+        let ogg = null;
+        try {
+          await run(ffmpeg, ['-y', '-i', `${tmp}.mp4`, '-vn', '-t', '15', '-c:a', 'libopus', '-b:a', '64k', '-ac', '1', `${tmp}.ogg`]);
+          ogg = await fs.promises.readFile(`${tmp}.ogg`);
+        } catch { ogg = null; }
+
+        if (ogg) {
+          // Same method as Levanter: sticker and audio sent together in one message.
+          try {
+            await sock.sendMessage(chat, { sticker: webp, audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: m });
+          } catch {
+            await sock.sendMessage(chat, { sticker: webp }, { quoted: m });
+            await sock.sendMessage(chat, { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: m });
+          }
+        } else {
+          await sock.sendMessage(chat, { sticker: webp }, { quoted: m });
+        }
       } catch (e) {
         log('audiosticker error', e.message);
-        await reply(`_Could not send that video._\n\nError: ${e.message}`);
+        await reply(`_Could not make the audio sticker._\n\nError: ${e.message}`);
+      } finally {
+        for (const ext of ['mp4', 'webp', 'ogg']) fs.promises.unlink(`${tmp}.${ext}`).catch(() => {});
       }
-    }
-  },
-
-  setmod: {
-    cat: 'Main', desc: 'Owner: add sudo users (.setmod 2348012345678)',
-    run: async ({ id, m, args, reply }) => {
-      if (!m.key.fromMe) return; // owner only
-      const nums = targetsOf(m, args).map(numOf);
-      if (!nums.length) return reply(`_Give a number or mention. Example: ${PREFIX}setmod 2348012345678_`);
-      const list = [...new Set([...(await sudoList(id)), ...nums])];
-      await db(['SET', `sudo:${id}`, JSON.stringify(list)]);
-      await reply(`✅ Sudo updated. Sudo users: ${list.length}`);
-    }
-  },
-  delmod: {
-    cat: 'Main', desc: 'Owner: remove sudo users (.delmod 2348012345678)',
-    run: async ({ id, m, args, reply }) => {
-      if (!m.key.fromMe) return; // owner only
-      const nums = targetsOf(m, args).map(numOf);
-      if (!nums.length) return reply(`_Give a number or mention. Example: ${PREFIX}delmod 2348012345678_`);
-      const list = (await sudoList(id)).filter((n) => !nums.includes(n));
-      await db(['SET', `sudo:${id}`, JSON.stringify(list)]);
-      await reply(`✅ Removed. Sudo users: ${list.length}`);
-    }
-  },
-  sudolist: {
-    cat: 'Main', desc: 'Owner: show sudo users (.sudolist)',
-    run: async ({ id, m, reply }) => {
-      if (!m.key.fromMe) return; // owner only
-      const list = await sudoList(id);
-      await reply(list.length ? `👑 *Sudo users*\n\n${list.map((n) => '• ' + n).join('\n')}` : '_No sudo users yet._');
-    }
-  },
-
-  antispam: {
-    cat: 'Group', desc: 'Stop members who send too many messages: .antispam on | off',
-    run: async (c) => {
-      const g = await modGuard(c); if (!g) return;
-      const choice = (c.args[0] || '').toLowerCase();
-      if (choice !== 'on' && choice !== 'off') return c.reply(`_Use: ${PREFIX}antispam on  or  ${PREFIX}antispam off_`);
-      await setFlag(`antispam:${c.id}:${g.jid}`, choice === 'on' ? 'on' : null);
-      await c.reply(choice === 'on' ? '🛡️ Anti-spam is on.' : '🛡️ Anti-spam is off.');
-    }
-  },
-  antiword: {
-    cat: 'Group', desc: 'Block words: .antiword add|remove|list|clear [word]',
-    run: async (c) => {
-      const g = await modGuard(c); if (!g) return;
-      const key = `antiword:${c.id}:${g.jid}`;
-      const list = (await cachedGet(key)) ? JSON.parse(await cachedGet(key)) : [];
-      const action = (c.args[0] || '').toLowerCase();
-      const word = c.args.slice(1).join(' ').toLowerCase().trim();
-      if (action === 'add' && word) {
-        const next = [...new Set([...list, word])];
-        await setFlag(key, JSON.stringify(next));
-        return c.reply(`✅ Blocked: ${word}`);
-      }
-      if (action === 'remove' && word) {
-        const next = list.filter((w) => w !== word);
-        await setFlag(key, next.length ? JSON.stringify(next) : null);
-        return c.reply(`✅ Removed: ${word}`);
-      }
-      if (action === 'clear') { await setFlag(key, null); return c.reply('✅ Blocked words cleared.'); }
-      if (action === 'list') return c.reply(list.length ? `🚫 *Blocked words*\n\n${list.map((w) => '• ' + w).join('\n')}` : '_No blocked words yet._');
-      return c.reply(`_Use: ${PREFIX}antiword add <word>, remove <word>, list or clear_`);
-    }
-  },
-  warn: {
-    cat: 'Group', desc: 'Warn a member; 3 warnings removes them (.warn)',
-    run: async (c) => {
-      const g = await modGuard(c); if (!g) return;
-      const t = targetsOf(c.m, c.args);
-      if (!t.length) return c.reply('_Reply to or mention the member to warn._');
-      const out = [];
-      for (const jid of t) {
-        const key = `warn:${c.id}:${g.jid}:${numOf(jid)}`;
-        const count = await db(['INCR', key]);
-        if (count >= 3) {
-          await c.sock.groupParticipantsUpdate(g.jid, [jid], 'remove');
-          await db(['DEL', key]);
-          out.push(`@${numOf(jid)} removed after 3 warnings.`);
-        } else {
-          out.push(`@${numOf(jid)} warned (${count}/3).`);
-        }
-      }
-      await c.sock.sendMessage(g.jid, { text: out.join('\n'), mentions: t }, { quoted: c.m });
-    }
-  },
-  warnings: {
-    cat: 'Group', desc: 'Show a member\'s warnings (.warnings)',
-    run: async (c) => {
-      const g = await modGuard(c); if (!g) return;
-      const t = targetsOf(c.m, c.args);
-      if (!t.length) return c.reply('_Reply to or mention the member._');
-      const lines = [];
-      for (const jid of t) {
-        const n = (await db(['GET', `warn:${c.id}:${g.jid}:${numOf(jid)}`])) || 0;
-        lines.push(`@${numOf(jid)}: ${n}/3`);
-      }
-      await c.sock.sendMessage(g.jid, { text: lines.join('\n'), mentions: t }, { quoted: c.m });
-    }
-  },
-  setwelcome: {
-    cat: 'Group', desc: 'Welcome new members: .setwelcome on | off',
-    run: async (c) => {
-      const g = await modGuard(c); if (!g) return;
-      const on = (c.args[0] || '').toLowerCase() === 'on';
-      await setFlag(`welcome:${c.id}:${g.jid}`, on ? 'on' : null);
-      await c.reply(on ? '👋 Welcome messages are on.' : '👋 Welcome messages are off.');
-    }
-  },
-  setgoodbye: {
-    cat: 'Group', desc: 'Say goodbye to leaving members: .setgoodbye on | off',
-    run: async (c) => {
-      const g = await modGuard(c); if (!g) return;
-      const on = (c.args[0] || '').toLowerCase() === 'on';
-      await setFlag(`goodbye:${c.id}:${g.jid}`, on ? 'on' : null);
-      await c.reply(on ? '👋 Goodbye messages are on.' : '👋 Goodbye messages are off.');
-    }
-  },
-  tts: {
-    cat: 'Tools', desc: 'Turn text into a voice note (.tts hello there)',
-    run: async ({ sock, m, args, reply, chat }) => {
-      const text = args.join(' ').trim();
-      if (!text) return reply(`_Usage: ${PREFIX}tts hello there_`);
-      try {
-        const url = require('google-tts-api').getAudioUrl(text.slice(0, 200), { lang: 'en', slow: false, host: 'https://translate.google.com' });
-        const res = await fetch(url);
-        if (!res.ok) throw new Error('voice service returned ' + res.status);
-        const buf = Buffer.from(await res.arrayBuffer());
-        await sock.sendMessage(chat, { audio: buf, mimetype: 'audio/mpeg', ptt: true }, { quoted: m });
-      } catch (e) {
-        log('tts error', e.message);
-        await reply(`_Could not make the voice note._\n\nError: ${e.message}`);
-      }
-    }
-  },
-
-  kick: {
-    cat: 'Group', desc: 'Remove a member: reply to them or mention them (.kick)',
-    run: async (c) => {
-      const g = await modGuard(c); if (!g) return;
-      const t = targetsOf(c.m, c.args);
-      if (!t.length) return c.reply('_Reply to or mention the member to remove._');
-      await c.sock.groupParticipantsUpdate(g.jid, t, 'remove');
-      await c.reply('✅ Removed.');
-    }
-  },
-  add: {
-    cat: 'Group', desc: 'Add a member by number: .add 2348012345678',
-    run: async (c) => {
-      const g = await modGuard(c); if (!g) return;
-      const t = c.args.map((a) => a.replace(/\D/g, '')).filter((d) => d.length >= 7).map((d) => d + '@s.whatsapp.net');
-      if (!t.length) return c.reply('_Give a number. Example: .add 2348012345678_');
-      await c.sock.groupParticipantsUpdate(g.jid, t, 'add');
-      await c.reply('✅ Added.');
-    }
-  },
-  promote: {
-    cat: 'Group', desc: 'Make a member admin (.promote)',
-    run: async (c) => {
-      const g = await modGuard(c); if (!g) return;
-      const t = targetsOf(c.m, c.args);
-      if (!t.length) return c.reply('_Reply to or mention the member._');
-      await c.sock.groupParticipantsUpdate(g.jid, t, 'promote');
-      await c.reply('✅ Promoted.');
-    }
-  },
-  demote: {
-    cat: 'Group', desc: 'Remove admin from a member (.demote)',
-    run: async (c) => {
-      const g = await modGuard(c); if (!g) return;
-      const t = targetsOf(c.m, c.args);
-      if (!t.length) return c.reply('_Reply to or mention the admin._');
-      await c.sock.groupParticipantsUpdate(g.jid, t, 'demote');
-      await c.reply('✅ Demoted.');
-    }
-  },
-  mute: {
-    cat: 'Group', desc: 'Only admins can send messages (.mute)',
-    run: async (c) => {
-      const g = await modGuard(c); if (!g) return;
-      await c.sock.groupSettingUpdate(g.jid, 'announcement');
-      await c.reply('🔇 Group muted. Only admins can send messages.');
-    }
-  },
-  unmute: {
-    cat: 'Group', desc: 'Everyone can send messages (.unmute)',
-    run: async (c) => {
-      const g = await modGuard(c); if (!g) return;
-      await c.sock.groupSettingUpdate(g.jid, 'not_announcement');
-      await c.reply('🔊 Group unmuted.');
-    }
-  },
-  lock: {
-    cat: 'Group', desc: 'Only admins can change group info (.lock)',
-    run: async (c) => {
-      const g = await modGuard(c); if (!g) return;
-      await c.sock.groupSettingUpdate(g.jid, 'locked');
-      await c.reply('🔒 Group info locked.');
-    }
-  },
-  unlock: {
-    cat: 'Group', desc: 'Everyone can change group info (.unlock)',
-    run: async (c) => {
-      const g = await modGuard(c); if (!g) return;
-      await c.sock.groupSettingUpdate(g.jid, 'unlocked');
-      await c.reply('🔓 Group info unlocked.');
-    }
-  },
-  antilink: {
-    cat: 'Group', desc: 'Delete links from non-admins: .antilink on | off',
-    run: async (c) => {
-      const g = await modGuard(c); if (!g) return;
-      const choice = (c.args[0] || '').toLowerCase();
-      if (choice !== 'on' && choice !== 'off') return c.reply(`_Use: ${PREFIX}antilink on  or  ${PREFIX}antilink off_`);
-      if (choice === 'on') await db(['SET', `antilink:${c.id}:${g.jid}`, 'on']);
-      else await db(['DEL', `antilink:${c.id}:${g.jid}`]);
-      antilinkCache.delete(`${c.id}|${g.jid}`);
-      await c.reply(choice === 'on' ? '🛡️ Antilink is on. Links from non-admins will be deleted.' : '🛡️ Antilink is off.');
     }
   },
 
