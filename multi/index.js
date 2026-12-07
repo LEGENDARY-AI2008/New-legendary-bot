@@ -264,6 +264,23 @@ async function startSession(id) {
     }
   });
 
+  // Welcome and goodbye messages when members join or leave.
+  sock.ev.on('group-participants.update', async ({ id: gjid, participants, action }) => {
+    try {
+      if (action !== 'add' && action !== 'remove') return;
+      const on = (await cachedGet(`${action === 'add' ? 'welcome' : 'goodbye'}:${id}:${gjid}`)) === 'on';
+      if (!on) return;
+      const meta = await sock.groupMetadata(gjid).catch(() => null);
+      const name = meta?.subject || 'this group';
+      const mentions = participants.map((p) => (typeof p === 'string' ? p : p.id));
+      const tags = mentions.map((p) => '@' + numOf(p)).join(' ');
+      const text = action === 'add' ? `👋 Welcome ${tags} to *${name}*!` : `👋 Goodbye ${tags}.`;
+      await sock.sendMessage(gjid, { text, mentions });
+    } catch (e) {
+      log(`[${id}] welcome/goodbye: ${e.message}`);
+    }
+  });
+
   // WhatsApp often sends the media details in a later update, so cache those too.
   sock.ev.on('messages.update', (updates) => {
     for (const u of updates) {
@@ -766,6 +783,110 @@ const builtins = {
     }
   },
 
+  antispam: {
+    cat: 'Group', desc: 'Stop members who send too many messages: .antispam on | off',
+    run: async (c) => {
+      const g = await modGuard(c); if (!g) return;
+      const choice = (c.args[0] || '').toLowerCase();
+      if (choice !== 'on' && choice !== 'off') return c.reply(`_Use: ${PREFIX}antispam on  or  ${PREFIX}antispam off_`);
+      await setFlag(`antispam:${c.id}:${g.jid}`, choice === 'on' ? 'on' : null);
+      await c.reply(choice === 'on' ? '🛡️ Anti-spam is on.' : '🛡️ Anti-spam is off.');
+    }
+  },
+  antiword: {
+    cat: 'Group', desc: 'Block words: .antiword add|remove|list|clear [word]',
+    run: async (c) => {
+      const g = await modGuard(c); if (!g) return;
+      const key = `antiword:${c.id}:${g.jid}`;
+      const list = (await cachedGet(key)) ? JSON.parse(await cachedGet(key)) : [];
+      const action = (c.args[0] || '').toLowerCase();
+      const word = c.args.slice(1).join(' ').toLowerCase().trim();
+      if (action === 'add' && word) {
+        const next = [...new Set([...list, word])];
+        await setFlag(key, JSON.stringify(next));
+        return c.reply(`✅ Blocked: ${word}`);
+      }
+      if (action === 'remove' && word) {
+        const next = list.filter((w) => w !== word);
+        await setFlag(key, next.length ? JSON.stringify(next) : null);
+        return c.reply(`✅ Removed: ${word}`);
+      }
+      if (action === 'clear') { await setFlag(key, null); return c.reply('✅ Blocked words cleared.'); }
+      if (action === 'list') return c.reply(list.length ? `🚫 *Blocked words*\n\n${list.map((w) => '• ' + w).join('\n')}` : '_No blocked words yet._');
+      return c.reply(`_Use: ${PREFIX}antiword add <word>, remove <word>, list or clear_`);
+    }
+  },
+  warn: {
+    cat: 'Group', desc: 'Warn a member; 3 warnings removes them (.warn)',
+    run: async (c) => {
+      const g = await modGuard(c); if (!g) return;
+      const t = targetsOf(c.m, c.args);
+      if (!t.length) return c.reply('_Reply to or mention the member to warn._');
+      const out = [];
+      for (const jid of t) {
+        const key = `warn:${c.id}:${g.jid}:${numOf(jid)}`;
+        const count = await db(['INCR', key]);
+        if (count >= 3) {
+          await c.sock.groupParticipantsUpdate(g.jid, [jid], 'remove');
+          await db(['DEL', key]);
+          out.push(`@${numOf(jid)} removed after 3 warnings.`);
+        } else {
+          out.push(`@${numOf(jid)} warned (${count}/3).`);
+        }
+      }
+      await c.sock.sendMessage(g.jid, { text: out.join('\n'), mentions: t }, { quoted: c.m });
+    }
+  },
+  warnings: {
+    cat: 'Group', desc: 'Show a member\'s warnings (.warnings)',
+    run: async (c) => {
+      const g = await modGuard(c); if (!g) return;
+      const t = targetsOf(c.m, c.args);
+      if (!t.length) return c.reply('_Reply to or mention the member._');
+      const lines = [];
+      for (const jid of t) {
+        const n = (await db(['GET', `warn:${c.id}:${g.jid}:${numOf(jid)}`])) || 0;
+        lines.push(`@${numOf(jid)}: ${n}/3`);
+      }
+      await c.sock.sendMessage(g.jid, { text: lines.join('\n'), mentions: t }, { quoted: c.m });
+    }
+  },
+  setwelcome: {
+    cat: 'Group', desc: 'Welcome new members: .setwelcome on | off',
+    run: async (c) => {
+      const g = await modGuard(c); if (!g) return;
+      const on = (c.args[0] || '').toLowerCase() === 'on';
+      await setFlag(`welcome:${c.id}:${g.jid}`, on ? 'on' : null);
+      await c.reply(on ? '👋 Welcome messages are on.' : '👋 Welcome messages are off.');
+    }
+  },
+  setgoodbye: {
+    cat: 'Group', desc: 'Say goodbye to leaving members: .setgoodbye on | off',
+    run: async (c) => {
+      const g = await modGuard(c); if (!g) return;
+      const on = (c.args[0] || '').toLowerCase() === 'on';
+      await setFlag(`goodbye:${c.id}:${g.jid}`, on ? 'on' : null);
+      await c.reply(on ? '👋 Goodbye messages are on.' : '👋 Goodbye messages are off.');
+    }
+  },
+  tts: {
+    cat: 'Tools', desc: 'Turn text into a voice note (.tts hello there)',
+    run: async ({ sock, m, args, reply, chat }) => {
+      const text = args.join(' ').trim();
+      if (!text) return reply(`_Usage: ${PREFIX}tts hello there_`);
+      try {
+        const url = require('google-tts-api').getAudioUrl(text.slice(0, 200), { lang: 'en', slow: false, host: 'https://translate.google.com' });
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('voice service returned ' + res.status);
+        const buf = Buffer.from(await res.arrayBuffer());
+        await sock.sendMessage(chat, { audio: buf, mimetype: 'audio/mpeg', ptt: true }, { quoted: m });
+      } catch (e) {
+        log('tts error', e.message);
+        await reply(`_Could not make the voice note._\n\nError: ${e.message}`);
+      }
+    }
+  },
+
   kick: {
     cat: 'Group', desc: 'Remove a member: reply to them or mention them (.kick)',
     run: async (c) => {
@@ -1053,6 +1174,38 @@ function targetsOf(m, args) {
   return [...new Set(t)];
 }
 
+
+// ---------- feature flags (cached for a few minutes to save database calls) ----------
+const flagCache = new Map();
+async function cachedGet(key) {
+  const hit = flagCache.get(key);
+  if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.v;
+  const v = await db(['GET', key]);
+  flagCache.set(key, { v, at: Date.now() });
+  return v;
+}
+async function setFlag(key, value) {
+  if (value === null) await db(['DEL', key]); else await db(['SET', key, value]);
+  flagCache.delete(key);
+}
+
+// Anti-spam: counts recent messages per member in each group.
+const spamMap = new Map();
+function spamHit(key) {
+  const now = Date.now();
+  const arr = (spamMap.get(key) || []).filter((t) => now - t < 5000);
+  arr.push(now);
+  spamMap.set(key, arr);
+  return arr.length;
+}
+
+// Removes a bad message and tags the sender.
+async function punish(sock, gjid, m, text) {
+  const sender = m.key.participant || m.key.remoteJid;
+  await sock.sendMessage(gjid, { delete: m.key }).catch(() => {});
+  await sock.sendMessage(gjid, { text: `🚫 ${text} @${numOf(sender)}`, mentions: [sender] }).catch(() => {});
+}
+
 // Owner-only: runs JavaScript typed after the "," prefix and sends back the result.
 // It has full access to the server (environment variables included), so only the owner can use it.
 async function runEval(sock, m, code) {
@@ -1079,6 +1232,29 @@ async function handleMessage(id, sock, m) {
     if (m.key.fromMe) await runEval(sock, m, text.slice(1));
     return;
   }
+  // Anti-spam and anti-word, for members who are not admins or sudo.
+  if (gjid.endsWith('@g.us') && !m.key.fromMe) {
+    const spamOn = (await cachedGet(`antispam:${id}:${gjid}`)) === 'on';
+    const rawWords = await cachedGet(`antiword:${id}:${gjid}`);
+    const words = rawWords ? JSON.parse(rawWords) : [];
+    if (spamOn || words.length) {
+      const meta = await sock.groupMetadata(gjid);
+      const admins = adminSet(meta);
+      if (!senderIsAdmin(m, admins) && !(await isSudo(id, m)) && botIsAdmin(sock, admins)) {
+        const low = text.toLowerCase();
+        if (words.some((w) => w && low.includes(w.toLowerCase()))) {
+          await punish(sock, gjid, m, 'That word is not allowed here.');
+          return;
+        }
+        const sender = numOf(m.key.participant);
+        if (spamOn && spamHit(`${id}|${gjid}|${sender}`) > 6) {
+          await punish(sock, gjid, m, 'Slow down, you are sending messages too fast.');
+          return;
+        }
+      }
+    }
+  }
+
   // Antilink: remove links posted by non-admins in groups where it is on.
   const gjid = m.key.remoteJid || '';
   if (gjid.endsWith('@g.us') && !m.key.fromMe && LINK_RE.test(text) && (await antilinkOn(id, gjid))) {
