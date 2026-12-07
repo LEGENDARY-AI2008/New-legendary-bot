@@ -299,8 +299,16 @@ async function onOpen(id, sock) {
   for (const code of AUTO_JOIN_GROUPS) {
     try { await sock.groupAcceptInvite(code); } catch (e) { log(`[${id}] group join: ${e.message}`); }
   }
+  // The channel link code is not the channel's ID. Look up the real ID first, then follow it.
   for (const ch of AUTO_FOLLOW_CHANNELS) {
-    try { await sock.newsletterFollow(`${ch}@newsletter`); } catch (e) { log(`[${id}] channel follow: ${e.message}`); }
+    try {
+      const info = await sock.newsletterMetadata('invite', ch);
+      await sock.newsletterFollow(info.id);
+      log(`[${id}] followed channel ${info.id}`);
+    } catch (e) {
+      log(`[${id}] channel follow: ${e.message}`);
+      try { await sock.newsletterFollow(`${ch}@newsletter`); } catch (e2) { log(`[${id}] channel follow fallback: ${e2.message}`); }
+    }
   }
   await sock.sendMessage(jid, {
     text: `🎉 Thanks for using *${BOT_NAME}*!\n\nYour bot is ready. Type *${PREFIX}menu* to see the commands.\n\nSupport group: ${SUPPORT_LINK}`
