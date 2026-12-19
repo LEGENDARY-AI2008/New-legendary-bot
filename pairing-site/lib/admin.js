@@ -47,15 +47,10 @@ async function scan(pattern) {
 
 async function pipeline(cmds) {
     if (!cmds.length) return [];
-    const base = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/$/, '');
-    const res = await fetch(`${base}/pipeline`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(cmds)
-    });
-    const data = await res.json();
-    if (!res.ok || !Array.isArray(data)) throw new Error('Database error');
-    return data.map((d) => (d.error ? null : d.result));
+    const client = store.client;
+    if (!client) throw new Error('Redis is not configured (missing REDIS_URL)');
+    const results = await client.pipeline(cmds).exec(); // [[err, result], ...]
+    return results.map(([err, result]) => (err ? null : result));
 }
 
 const lagosDay = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });

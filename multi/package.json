@@ -7,12 +7,9 @@
     "start": "node index.js"
   },
   "dependencies": {
-    "baileys": "git+https://lyfe00011-admin@bitbucket.org/lyfe00011/baileys.git",
-    "pino": "^9.3.2",
-    "sharp": "^0.34.5",
-    "wa-sticker-formatter": "^4.1.3",
-    "google-tts-api": "^2.0.2",
-    "ffmpeg-static": "^5.2.0"
+    "baileys": "^7.0.0-rc14",
+    "ioredis": "^5.4.1",
+    "pino": "^9.3.2"
   },
   "engines": {
     "node": ">=20.0.0"
