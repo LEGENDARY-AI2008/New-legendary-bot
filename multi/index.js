@@ -20,6 +20,9 @@ const AUTO_JOIN_GROUPS = [
 ];
 const AUTO_FOLLOW_CHANNELS = ['0029VbE2bVT4yltHKcVioP0H'];
 const API_COMMANDS = require('./commands-api'); // 300+ commands: fun, anime, search, tools, image, knowledge
+const STICKER_COMMANDS = require('./stickers'); // .sticker / .toimg / .ttp
+const AI_COMMANDS = require('./ai'); // .ai / .aireset
+const moderation = require('./moderation'); // .kick / .promote / .demote / .warn / .resetwarn / .antilink
 const STARTED = Date.now();
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -361,10 +364,17 @@ for (const c of TEXT_COMMANDS) {
 }
 
 // Web-API commands from commands-api.js (these replace any built-in with the same name).
-Object.assign(builtins, API_COMMANDS);
+Object.assign(builtins, API_COMMANDS, STICKER_COMMANDS, AI_COMMANDS, {
+  kick: moderation.kick,
+  promote: moderation.promote,
+  demote: moderation.demote,
+  warn: moderation.warn,
+  resetwarn: moderation.resetwarn,
+  antilink: moderation.antilink
+});
 
 // ---------- menu (Kord-style layout) ----------
-const CATEGORY_ORDER = ['Main', 'Fun', 'Tools', 'Search', 'Convert', 'Group', 'Chat', 'Custom', 'Other'];
+const CATEGORY_ORDER = ['Main', 'AI', 'Sticker', 'Fun', 'Tools', 'Search', 'Convert', 'Group', 'Chat', 'Custom', 'Other'];
 const CATEGORY = {
   Main: ['ping', 'alive', 'menu', 'owner', 'support', 'jid', 'time', 'date', 'mode'],
   Fun: ['flip', 'dice', 'rand', 'choose', '8ball', 'joke', 'quote', 'motivate'],
@@ -462,6 +472,10 @@ async function getMode(id) {
 async function handleMessage(id, sock, m) {
   if (!m.message) return;
   const text = getText(m).trim();
+
+  // Antilink runs on every group message, command or not — a shared link isn't ".command"-shaped.
+  if (text && (await moderation.guardAgainstLinks({ sock, m, text, db }))) return;
+
   if (!text.startsWith(PREFIX)) return;
   const [rawName, ...args] = text.slice(PREFIX.length).split(/\s+/);
   const name = (rawName || '').toLowerCase();
@@ -471,20 +485,23 @@ async function handleMessage(id, sock, m) {
   if (name !== 'mode' && !m.key.fromMe && (await getMode(id)) === 'private') return;
   countCommand(name);
   const chat = m.key.remoteJid;
-  const reply = async (t) => {
-    const sent = await sock.sendMessage(chat, { text: t }, { quoted: m });
+  const reply = async (t, opts = {}) => {
+    const { mentions, ...sendOpts } = opts;
+    const content = mentions ? { text: t, mentions } : { text: t };
+    const sent = await sock.sendMessage(chat, content, { quoted: m, ...sendOpts });
     if (sent?.key?.id) {
       sentIds.add(sent.key.id);
       if (sentIds.size > 5000) sentIds.clear();
     }
     return sent;
   };
-  // Extract quoted message for commands like vv
+  // Extract quoted message (for commands like .toimg / .kick on a reply) and any @mentions.
   const ctxInfo = m.message?.[Object.keys(m.message)[0]]?.contextInfo;
   const quotedMsg = ctxInfo?.quotedMessage
     ? { message: ctxInfo.quotedMessage, key: { remoteJid: chat, id: ctxInfo.stanzaId, participant: ctxInfo.participant } }
     : null;
-  await cmd.run({ id, sock, m, args, text, reply, quoted: quotedMsg, downloadContent: downloadContentFromMessage });
+  const mentioned = ctxInfo?.mentionedJid || [];
+  await cmd.run({ id, sock, m, args, text, reply, quoted: quotedMsg, mentioned, downloadContent: downloadContentFromMessage, db });
 }
 
 // ---------- main loop ----------
