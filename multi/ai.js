@@ -4,9 +4,10 @@
 //
 // Env vars:
 //   OPENROUTER_API_KEY   — required for OpenRouter to be tried
-//   OPENROUTER_MODEL     — default: 'meta-llama/llama-3.1-8b-instruct:free'
+//   OPENROUTER_MODELS    — comma-separated list tried in order.
+//                          default: 'openrouter/auto' (OpenRouter picks any available model)
 //   HCNSEC_API_URL       — default: 'https://api.hcnsec.cn/v1/chat/completions'
-//   HCNSEC_API_KEY       — only if your hcnsec relay needs one
+//   HCNSEC_API_KEY       — required if your hcnsec relay needs a key
 //   HCNSEC_MODEL         — leave unset to let hcnsec auto-detect
 //   AI_SYSTEM_PROMPT     — optional override for the system prompt
 
@@ -16,6 +17,11 @@ const sig = AbortSignal.timeout ? (ms) => AbortSignal.timeout(ms) : undefined;
 const DEFAULT_SYSTEM_PROMPT =
   process.env.AI_SYSTEM_PROMPT ||
   'You are Legendary AI, a helpful WhatsApp assistant built by LËGĒNDÃRY LAB. Keep replies concise and clear.';
+
+const OPENROUTER_MODELS = (process.env.OPENROUTER_MODELS || 'openrouter/auto')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
 
 const HISTORY_TURNS = 6;
 const HISTORY_TTL_SEC = 60 * 60 * 6;
@@ -51,22 +57,24 @@ async function chatComplete(url, { apiKey, model, messages }) {
   return text.trim();
 }
 
-// Returns { answer, provider } or throws an error that lists every provider's failure.
+// Returns { answer, provider, model } or throws an error listing every failure.
 async function askProviders(messages) {
   const errors = [];
 
   const orKey = process.env.OPENROUTER_API_KEY;
   if (orKey) {
-    try {
-      const answer = await chatComplete('https://openrouter.ai/api/v1/chat/completions', {
-        apiKey: orKey,
-        model: process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.1-8b-instruct:free',
-        messages
-      });
-      return { answer, provider: 'openrouter' };
-    } catch (e) {
-      errors.push(`OpenRouter: ${e.message}`);
-      console.error('[ai] OpenRouter failed:', e.message);
+    for (const model of OPENROUTER_MODELS) {
+      try {
+        const answer = await chatComplete('https://openrouter.ai/api/v1/chat/completions', {
+          apiKey: orKey,
+          model,
+          messages
+        });
+        return { answer, provider: 'openrouter', model };
+      } catch (e) {
+        errors.push(`OpenRouter ${model}: ${e.message}`);
+        console.error(`[ai] OpenRouter ${model} failed:`, e.message);
+      }
     }
   } else {
     errors.push('OpenRouter: OPENROUTER_API_KEY not set');
@@ -79,7 +87,7 @@ async function askProviders(messages) {
       model: process.env.HCNSEC_MODEL,
       messages
     });
-    return { answer, provider: 'hcnsec' };
+    return { answer, provider: 'hcnsec', model: process.env.HCNSEC_MODEL || 'auto' };
   } catch (e) {
     errors.push(`hcnsec: ${e.message}`);
     console.error('[ai] hcnsec failed:', e.message);
