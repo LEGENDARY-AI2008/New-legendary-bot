@@ -22,6 +22,7 @@ const AUTO_FOLLOW_CHANNELS = ['0029VbE2bVT4yltHKcVioP0H'];
 const API_COMMANDS = require('./commands-api'); // 300+ commands: fun, anime, search, tools, image, knowledge
 const STICKER_COMMANDS = require('./stickers'); // .sticker / .toimg / .ttp
 const AI_COMMANDS = require('./ai'); // .ai / .aireset
+const VV_COMMANDS = require('./vv'); // .vv (your own view-once only)
 const moderation = require('./moderation'); // .kick / .promote / .demote / .warn / .resetwarn / .antilink
 const sudoMod = require('./sudo'); // .addsudo / .delsudo / .sudolist
 const STARTED = Date.now();
@@ -55,14 +56,10 @@ function countCommand(name) {
 }
 
 async function dbPipeline(cmds) {
-  const res = await fetch(`${URL_BASE}/pipeline`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(cmds)
-  });
-  const data = await res.json();
-  if (!res.ok || !Array.isArray(data)) throw new Error('Pipeline error');
-  return data;
+  const results = await redisClient.pipeline(cmds.map(([c, ...a]) => [c.toLowerCase(), ...a])).exec();
+  const failed = results.find(([err]) => err);
+  if (failed) throw failed[0];
+  return results;
 }
 
 // Command counts are kept in memory and written to the database once a minute.
@@ -365,7 +362,7 @@ for (const c of TEXT_COMMANDS) {
 }
 
 // Web-API commands from commands-api.js (these replace any built-in with the same name).
-Object.assign(builtins, API_COMMANDS, STICKER_COMMANDS, AI_COMMANDS, {
+Object.assign(builtins, API_COMMANDS, STICKER_COMMANDS, AI_COMMANDS, VV_COMMANDS, {
   kick: moderation.kick,
   promote: moderation.promote,
   demote: moderation.demote,
