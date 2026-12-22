@@ -23,6 +23,7 @@ const API_COMMANDS = require('./commands-api'); // 300+ commands: fun, anime, se
 const STICKER_COMMANDS = require('./stickers'); // .sticker / .toimg / .ttp
 const AI_COMMANDS = require('./ai'); // .ai / .aireset
 const moderation = require('./moderation'); // .kick / .promote / .demote / .warn / .resetwarn / .antilink
+const sudoMod = require('./sudo'); // .addsudo / .delsudo / .sudolist
 const STARTED = Date.now();
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -370,7 +371,10 @@ Object.assign(builtins, API_COMMANDS, STICKER_COMMANDS, AI_COMMANDS, {
   demote: moderation.demote,
   warn: moderation.warn,
   resetwarn: moderation.resetwarn,
-  antilink: moderation.antilink
+  antilink: moderation.antilink,
+  addsudo: sudoMod.addsudo,
+  delsudo: sudoMod.delsudo,
+  sudolist: sudoMod.sudolist
 });
 
 // ---------- menu (Kord-style layout) ----------
@@ -481,8 +485,11 @@ async function handleMessage(id, sock, m) {
   const name = (rawName || '').toLowerCase();
   const cmd = builtins[name] || remoteCommands[name];
   if (!cmd) return;
-  // Private mode: only the owner's own number gets replies.
-  if (name !== 'mode' && !m.key.fromMe && (await getMode(id)) === 'private') return;
+  // Private mode: only the owner's own number (or a granted sudo number) gets replies.
+  if (name !== 'mode' && !m.key.fromMe && (await getMode(id)) === 'private') {
+    const sender = m.key.participant || m.key.remoteJid;
+    if (!(await sudoMod.isSudo({ db, id, jid: sender }))) return;
+  }
   countCommand(name);
   const chat = m.key.remoteJid;
   const reply = async (t, opts = {}) => {
