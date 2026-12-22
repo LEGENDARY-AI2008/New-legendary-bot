@@ -1,7 +1,9 @@
 // LËGĒNDÃRY BØT — moderation.js
 // Group admin tools: kick, promote, demote, warn, antilink.
-// All destructive actions require the SENDER to be a group admin (or the bot owner, m.key.fromMe)
-// and the BOT itself to be a group admin (WhatsApp rejects the action otherwise).
+// All destructive actions require the SENDER to be a group admin, sudo, or the bot owner
+// (m.key.fromMe), and the BOT itself to be a group admin (WhatsApp rejects the action otherwise).
+
+const sudo = require('./sudo');
 
 const INVITE_LINK_RE = /chat\.whatsapp\.com\/[A-Za-z0-9]+/i;
 
@@ -25,36 +27,43 @@ async function getGroupMeta(sock, jid) {
   return sock.groupMetadata(jid);
 }
 
-function participantEntry(meta, jid) {
-  const num = bareNumber(jid);
-  return meta.participants.find((p) => bareNumber(p.id) === num);
+// WhatsApp can list the same account two different ways in group metadata depending on
+// whether "phone number privacy" is on for that group: a plain phone-number JID (@s.whatsapp.net)
+// or a LID (@lid). sock.user.id is only ONE of those forms, so comparing it against a participant's
+// `.id` alone can say "not admin" even when the bot genuinely is — that's the bug: match BOTH
+// forms, from BOTH sides, so it doesn't matter which one WhatsApp decided to show.
+function participantEntry(meta, jidCandidates) {
+  const nums = new Set(jidCandidates.filter(Boolean).map(bareNumber));
+  return meta.participants.find((p) => nums.has(bareNumber(p.id)) || (p.lid && nums.has(bareNumber(p.lid))));
 }
 
-function isGroupAdmin(meta, jid) {
-  const p = participantEntry(meta, jid);
+function isGroupAdmin(meta, jidCandidates) {
+  const p = participantEntry(meta, jidCandidates);
   return !!p && (p.admin === 'admin' || p.admin === 'superadmin');
 }
 
-// Sender is allowed to run admin commands if they are a group admin, or the bot owner.
-function senderAllowed(meta, m) {
+// Sender is allowed to run admin commands if they are a group admin, sudo, or the bot owner.
+async function senderAllowed({ meta, m, db, id }) {
   if (m.key.fromMe) return true;
   const sender = m.key.participant || m.key.remoteJid;
-  return isGroupAdmin(meta, sender);
+  if (isGroupAdmin(meta, [sender])) return true;
+  return sudo.isSudo({ db, id, jid: sender });
 }
 
-async function requireGroupAndPerms({ sock, m, reply }) {
+async function requireGroupAndPerms({ sock, m, reply, db, id }) {
   const jid = m.key.remoteJid;
   if (!jid.endsWith('@g.us')) {
     await reply('This only works inside a group.');
     return null;
   }
   const meta = await getGroupMeta(sock, jid);
-  if (!senderAllowed(meta, m)) {
-    await reply('Only a group admin (or the bot owner) can use this.');
+  if (!(await senderAllowed({ meta, m, db, id }))) {
+    await reply('Only a group admin, sudo, or the bot owner can use this.');
     return null;
   }
-  const botJid = sock.user.id;
-  if (!isGroupAdmin(meta, botJid)) {
+  // Check both of the bot's own possible JID forms (see note above) against both
+  // possible forms on each participant.
+  if (!isGroupAdmin(meta, [sock.user.id, sock.user.lid])) {
     await reply('I need to be a group admin for that to work.');
     return null;
   }
@@ -64,12 +73,13 @@ async function requireGroupAndPerms({ sock, m, reply }) {
 const kick = {
   cat: 'Group',
   desc: 'Remove a member: reply to them, @mention them, or .kick <number>',
-  run: async ({ sock, m, args, mentioned, quoted, reply }) => {
-    const ctx = await requireGroupAndPerms({ sock, m, reply });
+  run: async ({ sock, m, args, mentioned, quoted, reply, db, id }) => {
+    const ctx = await requireGroupAndPerms({ sock, m, reply, db, id });
     if (!ctx) return;
     const target = resolveTarget({ args, quoted, mentioned });
     if (!target) return reply('Reply to the person, @mention them, or give a number: .kick 234...');
-    if (bareNumber(target) === bareNumber(sock.user.id)) return reply("I can't kick myself.");
+    const myNums = [bareNumber(sock.user.id), bareNumber(sock.user.lid)];
+    if (myNums.includes(bareNumber(target))) return reply("I can't kick myself.");
     try {
       await sock.groupParticipantsUpdate(ctx.jid, [target], 'remove');
       await reply(`✅ Removed @${bareNumber(target)}`, { mentions: [target] });
@@ -82,8 +92,8 @@ const kick = {
 const promote = {
   cat: 'Group',
   desc: 'Make a member admin: reply, @mention, or .promote <number>',
-  run: async ({ sock, m, args, mentioned, quoted, reply }) => {
-    const ctx = await requireGroupAndPerms({ sock, m, reply });
+  run: async ({ sock, m, args, mentioned, quoted, reply, db, id }) => {
+    const ctx = await requireGroupAndPerms({ sock, m, reply, db, id });
     if (!ctx) return;
     const target = resolveTarget({ args, quoted, mentioned });
     if (!target) return reply('Reply to the person, @mention them, or give a number: .promote 234...');
@@ -99,8 +109,8 @@ const promote = {
 const demote = {
   cat: 'Group',
   desc: 'Remove admin from a member: reply, @mention, or .demote <number>',
-  run: async ({ sock, m, args, mentioned, quoted, reply }) => {
-    const ctx = await requireGroupAndPerms({ sock, m, reply });
+  run: async ({ sock, m, args, mentioned, quoted, reply, db, id }) => {
+    const ctx = await requireGroupAndPerms({ sock, m, reply, db, id });
     if (!ctx) return;
     const target = resolveTarget({ args, quoted, mentioned });
     if (!target) return reply('Reply to the person, @mention them, or give a number: .demote 234...');
@@ -119,8 +129,8 @@ const WARN_LIMIT = 3;
 const warn = {
   cat: 'Group',
   desc: 'Warn a member (3 warnings = auto-kick): reply/@mention + optional reason',
-  run: async ({ sock, m, args, mentioned, quoted, reply, db }) => {
-    const ctx = await requireGroupAndPerms({ sock, m, reply });
+  run: async ({ sock, m, args, mentioned, quoted, reply, db, id }) => {
+    const ctx = await requireGroupAndPerms({ sock, m, reply, db, id });
     if (!ctx) return;
     const target = resolveTarget({ args, quoted, mentioned });
     if (!target) return reply('Reply to the person, @mention them, or give a number: .warn 234... [reason]');
@@ -143,8 +153,8 @@ const warn = {
 const resetwarn = {
   cat: 'Group',
   desc: 'Clear a member\'s warnings: reply/@mention or .resetwarn <number>',
-  run: async ({ sock, m, args, mentioned, quoted, reply, db }) => {
-    const ctx = await requireGroupAndPerms({ sock, m, reply });
+  run: async ({ sock, m, args, mentioned, quoted, reply, db, id }) => {
+    const ctx = await requireGroupAndPerms({ sock, m, reply, db, id });
     if (!ctx) return;
     const target = resolveTarget({ args, quoted, mentioned });
     if (!target) return reply('Reply to the person, @mention them, or give a number: .resetwarn 234...');
@@ -156,8 +166,8 @@ const resetwarn = {
 const antilink = {
   cat: 'Group',
   desc: 'Toggle auto-delete of WhatsApp invite links: .antilink on | off',
-  run: async ({ sock, m, args, reply, db }) => {
-    const ctx = await requireGroupAndPerms({ sock, m, reply });
+  run: async ({ sock, m, args, reply, db, id }) => {
+    const ctx = await requireGroupAndPerms({ sock, m, reply, db, id });
     if (!ctx) return;
     const choice = (args[0] || '').toLowerCase();
     if (choice !== 'on' && choice !== 'off') {
@@ -183,7 +193,7 @@ async function guardAgainstLinks({ sock, m, text, db }) {
   try {
     const meta = await getGroupMeta(sock, jid);
     const sender = m.key.participant || jid;
-    if (isGroupAdmin(meta, sender)) return false; // admins are exempt
+    if (isGroupAdmin(meta, [sender])) return false; // admins are exempt
     await sock.sendMessage(jid, { delete: m.key } , {});
     await sock.sendMessage(jid, {
       text: `🔗 Link removed — invite links aren't allowed here.`,
