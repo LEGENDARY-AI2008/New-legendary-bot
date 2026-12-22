@@ -1,18 +1,14 @@
 // LËGĒNDÃRY BØT — ai.js
-// .ai <prompt> — same two-provider setup as the Telegram bot (Legendary AI):
-// OpenRouter first, api.hcnsec.cn as a free fallback if OpenRouter fails or has no key set.
-// Both are called as OpenAI-style /chat/completions endpoints.
+// .ai <prompt> — OpenRouter first, api.hcnsec.cn as fallback.
+// Both use OpenAI-style /chat/completions endpoints.
 //
-// Env vars (all optional except noted):
-//   OPENROUTER_API_KEY   — required for the primary provider to be tried at all
-//   OPENROUTER_MODEL      — default: 'meta-llama/llama-3.1-8b-instruct:free'
-//   HCNSEC_API_URL        — default: 'https://api.hcnsec.cn/v1/chat/completions'
-//   HCNSEC_API_KEY         — only if your hcnsec relay needs one
-//   HCNSEC_MODEL           — leave unset to let hcnsec auto-detect, matching the Telegram bot
-//   AI_SYSTEM_PROMPT       — default: a short, generic assistant prompt
-//
-// If your actual OpenRouter model / hcnsec model differ from the defaults below, change the
-// env vars on Railway rather than editing this file — same pattern as prompt.txt on the Telegram bot.
+// Env vars:
+//   OPENROUTER_API_KEY   — required for OpenRouter to be tried
+//   OPENROUTER_MODEL     — default: 'meta-llama/llama-3.1-8b-instruct:free'
+//   HCNSEC_API_URL       — default: 'https://api.hcnsec.cn/v1/chat/completions'
+//   HCNSEC_API_KEY       — only if your hcnsec relay needs one
+//   HCNSEC_MODEL         — leave unset to let hcnsec auto-detect
+//   AI_SYSTEM_PROMPT     — optional override for the system prompt
 
 const TIMEOUT_MS = 30000;
 const sig = AbortSignal.timeout ? (ms) => AbortSignal.timeout(ms) : undefined;
@@ -21,50 +17,75 @@ const DEFAULT_SYSTEM_PROMPT =
   process.env.AI_SYSTEM_PROMPT ||
   'You are Legendary AI, a helpful WhatsApp assistant built by LËGĒNDÃRY LAB. Keep replies concise and clear.';
 
-const HISTORY_TURNS = 6; // 6 user+assistant pairs kept per chat
-const HISTORY_TTL_SEC = 60 * 60 * 6; // forget context after 6h of silence
+const HISTORY_TURNS = 6;
+const HISTORY_TTL_SEC = 60 * 60 * 6;
 
 async function chatComplete(url, { apiKey, model, messages }) {
   const opts = sig ? { signal: sig(TIMEOUT_MS) } : {};
-  const res = await fetch(url, {
-    ...opts,
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {})
-    },
-    body: JSON.stringify({
-      ...(model ? { model } : {}),
-      messages,
-      temperature: 0.7
-    })
-  });
+  let res;
+  try {
+    res = await fetch(url, {
+      ...opts,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {})
+      },
+      body: JSON.stringify({
+        ...(model ? { model } : {}),
+        messages,
+        temperature: 0.7
+      })
+    });
+  } catch (e) {
+    throw new Error(`network: ${e.message}`);
+  }
+
   const data = await res.json().catch(() => null);
-  if (!res.ok || !data) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) {
+    const detail = data?.error?.message ? ` - ${data.error.message}` : '';
+    throw new Error(`HTTP ${res.status}${detail}`);
+  }
   const text = data?.choices?.[0]?.message?.content;
   if (!text) throw new Error('empty response');
   return text.trim();
 }
 
+// Returns { answer, provider } or throws an error that lists every provider's failure.
 async function askProviders(messages) {
+  const errors = [];
+
   const orKey = process.env.OPENROUTER_API_KEY;
   if (orKey) {
     try {
-      return await chatComplete('https://openrouter.ai/api/v1/chat/completions', {
+      const answer = await chatComplete('https://openrouter.ai/api/v1/chat/completions', {
         apiKey: orKey,
         model: process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.1-8b-instruct:free',
         messages
       });
+      return { answer, provider: 'openrouter' };
     } catch (e) {
-      // fall through to hcnsec
+      errors.push(`OpenRouter: ${e.message}`);
+      console.error('[ai] OpenRouter failed:', e.message);
     }
+  } else {
+    errors.push('OpenRouter: OPENROUTER_API_KEY not set');
   }
+
   const hcUrl = process.env.HCNSEC_API_URL || 'https://api.hcnsec.cn/v1/chat/completions';
-  return chatComplete(hcUrl, {
-    apiKey: process.env.HCNSEC_API_KEY,
-    model: process.env.HCNSEC_MODEL, // omitted -> relay auto-detects, matching the Telegram bot
-    messages
-  });
+  try {
+    const answer = await chatComplete(hcUrl, {
+      apiKey: process.env.HCNSEC_API_KEY,
+      model: process.env.HCNSEC_MODEL,
+      messages
+    });
+    return { answer, provider: 'hcnsec' };
+  } catch (e) {
+    errors.push(`hcnsec: ${e.message}`);
+    console.error('[ai] hcnsec failed:', e.message);
+  }
+
+  throw new Error(errors.join(' | '));
 }
 
 async function loadHistory(db, chatId) {
@@ -90,16 +111,23 @@ const ai = {
     if (!prompt) return reply('Ask it something: .ai what is the capital of Nigeria?');
 
     const chatId = m.key.remoteJid;
-    const history = await loadHistory(db, chatId);
-    const messages = [{ role: 'system', content: DEFAULT_SYSTEM_PROMPT }, ...history, { role: 'user', content: prompt }];
 
     try {
-      const answer = await askProviders(messages);
+      const history = await loadHistory(db, chatId);
+      const messages = [
+        { role: 'system', content: DEFAULT_SYSTEM_PROMPT },
+        ...history,
+        { role: 'user', content: prompt }
+      ];
+
+      const { answer } = await askProviders(messages);
+
       history.push({ role: 'user', content: prompt }, { role: 'assistant', content: answer });
       await saveHistory(db, chatId, history);
       await reply(`🤖 ${answer}`);
     } catch (e) {
-      await reply(`❌ AI is not responding right now (${e.message}). Try again shortly.`);
+      console.error('[ai] .ai failed:', e.message);
+      await reply(`❌ AI is not responding right now.\n${e.message}`);
     }
   }
 };
