@@ -24,6 +24,7 @@ const API_COMMANDS = require('./commands-api'); // 300+ commands: fun, anime, se
 const STICKER_COMMANDS = require('./stickers'); // .sticker / .toimg / .ttp
 const AI_COMMANDS = require('./ai'); // .ai / .aireset
 const VV_COMMANDS = require('./vv'); // .vv (your own view-once only)
+const CHANNEL_COMMANDS = require('./channel'); // .react / .vote (Omegatech channel APIs)
 const moderation = require('./moderation'); // .kick / .promote / .demote / .warn / .resetwarn / .antilink
 const sudoMod = require('./sudo'); // .addsudo / .delsudo / .sudolist
 const STARTED = Date.now();
@@ -363,7 +364,7 @@ for (const c of TEXT_COMMANDS) {
 }
 
 // Web-API commands from commands-api.js (these replace any built-in with the same name).
-Object.assign(builtins, API_COMMANDS, STICKER_COMMANDS, AI_COMMANDS, VV_COMMANDS, {
+Object.assign(builtins, API_COMMANDS, STICKER_COMMANDS, AI_COMMANDS, VV_COMMANDS, CHANNEL_COMMANDS, {
   kick: moderation.kick,
   promote: moderation.promote,
   demote: moderation.demote,
