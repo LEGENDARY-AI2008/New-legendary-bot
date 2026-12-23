@@ -541,8 +541,14 @@ async function handleMessage(id, sock, m) {
     return sent;
   };
   // Extract quoted message (for commands like .toimg / .kick on a reply) and any @mentions.
-  const ctxInfo = m.message?.[Object.keys(m.message)[0]]?.contextInfo;
-  const quotedMsg = ctxInfo?.quotedMessage
+  let innerMsg = m.message || {};
+  if (innerMsg.ephemeralMessage) innerMsg = innerMsg.ephemeralMessage.message || {};
+  const ctxInfo = innerMsg.extendedTextMessage?.contextInfo 
+    || innerMsg.imageMessage?.contextInfo 
+    || innerMsg.videoMessage?.contextInfo 
+    || innerMsg.audioMessage?.contextInfo 
+    || innerMsg[Object.keys(innerMsg)[0]]?.contextInfo;
+  const quotedMsg = ctxInfo?.stanzaId
     ? (msgStore.get(ctxInfo.stanzaId) || { message: ctxInfo.quotedMessage, key: { remoteJid: chat, id: ctxInfo.stanzaId, participant: ctxInfo.participant } })
     : null;
   const mentioned = ctxInfo?.mentionedJid || [];
