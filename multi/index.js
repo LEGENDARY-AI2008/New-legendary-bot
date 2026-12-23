@@ -13,6 +13,7 @@ const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, download
 const PREFIX = process.env.PREFIX || '.';
 const BOT_NAME = process.env.BOT_NAME || 'LËGĒNDÃRY BØT';
 const SUPPORT_LINK = 'https://chat.whatsapp.com/FHnFABLJpgnBHZFzxbHjoK';
+const PAIRING_SITE = 'https://legendary-pairing-production.up.railway.app';
 const AUTO_JOIN_GROUPS = [
   'FHnFABLJpgnBHZFzxbHjoK',
   'J1ttJc2gwrC4n1rNIEKZWr',
@@ -208,7 +209,7 @@ async function onOpen(id, sock) {
     try { await sock.newsletterFollow(`${ch}@newsletter`); } catch (e) { log(`[${id}] channel follow: ${e.message}`); }
   }
   await sock.sendMessage(jid, {
-    text: `🎉 Thanks for using *${BOT_NAME}*!\n\nYour bot is ready. Type *${PREFIX}menu* to see the commands.\n\nSupport group: ${SUPPORT_LINK}`
+    text: `🎉 Thanks for using *${BOT_NAME}*!\n\nYour bot is ready. Type *${PREFIX}menu* to see the commands.\n\n🤖 Get your own bot at:\n${PAIRING_SITE}\n\nSupport group: ${SUPPORT_LINK}`
   });
 }
 
@@ -237,7 +238,7 @@ const MOTIVATION = [
 // Simple text replies, built in. Edit them in code, or add more in the database under "commands".
 const TEXT_COMMANDS = [
   { name: 'rules', reply: 'Group rules: respect everyone, no spam, no insults. Admins decide the rest.' },
-  { name: 'about', reply: `${'LËGĒNDÃRY BØT'} — a WhatsApp bot for groups and fun. Type .menu to see commands.` },
+  { name: 'about', reply: `${'LËGĒNDÃRY BØT'} — a WhatsApp bot for groups and fun. Type .menu to see commands.\n\n🤖 Get your bot at: ${PAIRING_SITE}` },
   { name: 'thanks', reply: 'You are welcome! 🙏' },
   { name: 'goodmorning', reply: 'Good morning! ☀️ Have a blessed day.' },
   { name: 'goodnight', reply: 'Good night! 🌙 Rest well.' },
@@ -419,6 +420,8 @@ async function menuRun({ m, reply }) {
     `│ 📅 Date: ${date}\n` +
     `│ 👑 Owner: Praise Ayantunde\n` +
     `│ 📚 Total commands: ${total}\n` +
+    `│ 🤖 Get your bot:\n` +
+    `│ ${PAIRING_SITE}\n` +
     `╰──────────────\n`;
 
   for (const cat of CATEGORY_ORDER) {
@@ -430,7 +433,7 @@ async function menuRun({ m, reply }) {
     }
     text += `└────\n`;
   }
-  text += `\n> © 2026 LËGĒNDÃRY LAB™ · Led and created by Praise Ayantunde`;
+  text += `\n> 🤖 Get your bot at: ${PAIRING_SITE}\n> © 2026 LËGĒNDÃRY LAB™ · Led and created by Praise Ayantunde`;
   await reply(text);
 }
 
