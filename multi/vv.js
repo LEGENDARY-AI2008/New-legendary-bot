@@ -27,11 +27,22 @@ module.exports = {
         }
       }
 
-      // Fallback: try downloadMediaMessage
+      // Fallback: try downloadMediaMessage with robust unwrapping
       const rawMsg = quoted.message || quoted;
+      const unwrapped = rawMsg.ephemeralMessage?.message 
+        || rawMsg.viewOnceMessage?.message 
+        || rawMsg.viewOnceMessageV2?.message 
+        || rawMsg.viewOnceMessageV2Extension?.message 
+        || rawMsg;
+
+      const inner = unwrapped.viewOnceMessage?.message 
+        || unwrapped.viewOnceMessageV2?.message 
+        || unwrapped.viewOnceMessageV2Extension?.message 
+        || unwrapped;
+
       const msgObj = {
         key: quoted.key || m.key,
-        message: rawMsg.ephemeralMessage?.message || rawMsg
+        message: rawMsg
       };
 
       try {
@@ -42,15 +53,9 @@ module.exports = {
           { logger: sock.logger }
         );
 
-        if (!buffer) return reply('Could not download media. The view-once media may have already expired or been viewed before the bot cached it.');
-
-        const inner = rawMsg.ephemeralMessage?.message?.viewOnceMessage?.message 
-          || rawMsg.ephemeralMessage?.message?.viewOnceMessageV2?.message
-          || rawMsg.ephemeralMessage?.message?.viewOnceMessageV2Extension?.message
-          || rawMsg.viewOnceMessage?.message 
-          || rawMsg.viewOnceMessageV2?.message 
-          || rawMsg.viewOnceMessageV2Extension?.message
-          || rawMsg;
+        if (!buffer) {
+          return reply('Could not download media. The view-once media may have already expired or been viewed before the bot cached it.');
+        }
 
         const key = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => inner[k] || rawMsg[k]);
         const media = inner[key] || rawMsg[key];
@@ -63,7 +68,7 @@ module.exports = {
         }, { quoted: m });
       } catch (e) {
         console.error('vv error:', e.message);
-        await reply('Could not download it. The media may be unavailable or expired.');
+        await reply('Could not download it. The media may be unavailable, expired, or missing media keys.');
       }
     }
   },
