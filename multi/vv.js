@@ -28,10 +28,10 @@ module.exports = {
       }
 
       // Fallback: try downloadMediaMessage
-      const targetMsg = quoted;
+      const rawMsg = quoted.message || quoted;
       const msgObj = {
-        key: targetMsg.key || m.key,
-        message: targetMsg.message || targetMsg
+        key: quoted.key || m.key,
+        message: rawMsg.ephemeralMessage?.message || rawMsg
       };
 
       try {
@@ -44,16 +44,16 @@ module.exports = {
 
         if (!buffer) return reply('Could not download media. The view-once media may have already expired or been viewed before the bot cached it.');
 
-        const inner = targetMsg.message?.viewOnceMessage?.message 
-          || targetMsg.message?.viewOnceMessageV2?.message 
-          || targetMsg.message?.viewOnceMessageV2Extension?.message
-          || targetMsg.message?.ephemeralMessage?.message?.viewOnceMessage?.message
-          || targetMsg.message?.ephemeralMessage?.message?.viewOnceMessageV2?.message
-          || targetMsg.message 
-          || targetMsg;
+        const inner = rawMsg.ephemeralMessage?.message?.viewOnceMessage?.message 
+          || rawMsg.ephemeralMessage?.message?.viewOnceMessageV2?.message
+          || rawMsg.ephemeralMessage?.message?.viewOnceMessageV2Extension?.message
+          || rawMsg.viewOnceMessage?.message 
+          || rawMsg.viewOnceMessageV2?.message 
+          || rawMsg.viewOnceMessageV2Extension?.message
+          || rawMsg;
 
-        const key = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => inner[k] || targetMsg[k]);
-        const media = inner[key] || targetMsg[key];
+        const key = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => inner[k] || rawMsg[k]);
+        const media = inner[key] || rawMsg[key];
         const type = key ? key.replace('Message', '') : 'image';
 
         await sock.sendMessage(m.key.remoteJid, {

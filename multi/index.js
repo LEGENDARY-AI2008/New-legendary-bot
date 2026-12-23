@@ -546,7 +546,12 @@ async function handleMessage(id, sock, m) {
     ? (msgStore.get(ctxInfo.stanzaId) || { message: ctxInfo.quotedMessage, key: { remoteJid: chat, id: ctxInfo.stanzaId, participant: ctxInfo.participant } })
     : null;
   const mentioned = ctxInfo?.mentionedJid || [];
-  await cmd.run({ id, sock, m, args, text, reply, quoted: quotedMsg, mentioned, downloadContent: downloadContentFromMessage, db });
+  try {
+    await cmd.run({ id, sock, m, args, text, reply, quoted: quotedMsg, mentioned, downloadContent: downloadContentFromMessage, db });
+  } catch (e) {
+    log(`cmd ${name} error:`, e.message);
+    await reply('❌ An error occurred while executing this command.');
+  }
 }
 
 // ---------- main loop ----------
