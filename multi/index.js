@@ -124,6 +124,7 @@ async function wipePerson(id) {
 const running = new Map(); // id -> { sock }
 const saveTimers = new Map();
 const sentIds = new Set(); // ids of messages the bot sent, so it never answers itself
+const msgStore = new Map(); // id -> full original message object
 
 function scheduleSave(id, dir) {
   clearTimeout(saveTimers.get(id));
@@ -188,6 +189,13 @@ async function startSession(id) {
 
   sock.ev.on('messages.upsert', ({ messages, type }) => {
     for (const m of messages) {
+      if (m.key && m.key.id) {
+        msgStore.set(m.key.id, m);
+        if (msgStore.size > 2000) {
+          const firstKey = msgStore.keys().next().value;
+          msgStore.delete(firstKey);
+        }
+      }
       // 'notify' = messages from others. 'append' = messages the person typed from their own phone.
       const ok = type === 'notify' || (type === 'append' && m.key.fromMe);
       if (!ok || !m.key || sentIds.has(m.key.id)) continue;
@@ -506,7 +514,7 @@ async function handleMessage(id, sock, m) {
   // Extract quoted message (for commands like .toimg / .kick on a reply) and any @mentions.
   const ctxInfo = m.message?.[Object.keys(m.message)[0]]?.contextInfo;
   const quotedMsg = ctxInfo?.quotedMessage
-    ? { message: ctxInfo.quotedMessage, key: { remoteJid: chat, id: ctxInfo.stanzaId, participant: ctxInfo.participant } }
+    ? (msgStore.get(ctxInfo.stanzaId) || { message: ctxInfo.quotedMessage, key: { remoteJid: chat, id: ctxInfo.stanzaId, participant: ctxInfo.participant } })
     : null;
   const mentioned = ctxInfo?.mentionedJid || [];
   await cmd.run({ id, sock, m, args, text, reply, quoted: quotedMsg, mentioned, downloadContent: downloadContentFromMessage, db });

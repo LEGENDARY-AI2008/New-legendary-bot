@@ -4,16 +4,29 @@ module.exports = {
   vv: {
     desc: 'Download/view any view-once message (reply to it)',
     cat: 'Tools',
-    run: async ({ sock, m, reply, downloadContent }) => {
-      const msg = m.message.ephemeralMessage?.message || m.message;
-      const ctx = msg.extendedTextMessage?.contextInfo;
-      const q = ctx?.quotedMessage;
-      if (!q) return reply('Reply to any view-once message with .vv or .viewonce');
+    run: async ({ sock, m, quoted, reply, downloadContent }) => {
+      const targetMsg = quoted?.message || quoted;
+      if (!quoted || !targetMsg) {
+        return reply('Reply to any view-once message with .vv or .viewonce');
+      }
 
-      const inner = (q.viewOnceMessage || q.viewOnceMessageV2 || q.viewOnceMessageV2Extension)?.message || q;
-      const key = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => inner[k]);
-      const media = inner[key];
-      if (!media?.viewOnce) return reply('That is not a view-once message.');
+      const inner = targetMsg.viewOnceMessage?.message 
+        || targetMsg.viewOnceMessageV2?.message 
+        || targetMsg.viewOnceMessageV2Extension?.message 
+        || targetMsg.ephemeralMessage?.message?.viewOnceMessage?.message
+        || targetMsg.ephemeralMessage?.message?.viewOnceMessageV2?.message
+        || targetMsg.message?.viewOnceMessage?.message
+        || targetMsg.message?.viewOnceMessageV2?.message
+        || targetMsg.message?.viewOnceMessageV2Extension?.message
+        || targetMsg.message?.ephemeralMessage?.message?.viewOnceMessage?.message
+        || targetMsg.message;
+
+      const key = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => inner?.[k] || targetMsg?.[k] || quoted?.message?.[k]);
+      const media = inner?.[key] || targetMsg?.[key] || quoted?.message?.[key];
+
+      if (!media) {
+        return reply('That is not a view-once media message (or media key unavailable).');
+      }
 
       try {
         const type = key.replace('Message', '');
