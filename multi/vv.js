@@ -1,44 +1,49 @@
-const { jidNormalizedUser } = require('baileys');
+const { downloadMediaMessage } = require('baileys');
 
 module.exports = {
   vv: {
     desc: 'Download/view any view-once message (reply to it)',
     cat: 'Tools',
-    run: async ({ sock, m, quoted, reply, downloadContent }) => {
-      const targetMsg = quoted?.message || quoted;
-      if (!quoted || !targetMsg) {
+    run: async ({ sock, m, quoted, reply }) => {
+      if (!quoted) {
         return reply('Reply to any view-once message with .vv or .viewonce');
       }
 
-      const inner = targetMsg.viewOnceMessage?.message 
-        || targetMsg.viewOnceMessageV2?.message 
-        || targetMsg.viewOnceMessageV2Extension?.message 
-        || targetMsg.ephemeralMessage?.message?.viewOnceMessage?.message
-        || targetMsg.ephemeralMessage?.message?.viewOnceMessageV2?.message
-        || targetMsg.message?.viewOnceMessage?.message
-        || targetMsg.message?.viewOnceMessageV2?.message
-        || targetMsg.message?.viewOnceMessageV2Extension?.message
-        || targetMsg.message?.ephemeralMessage?.message?.viewOnceMessage?.message
-        || targetMsg.message;
-
-      const key = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => inner?.[k] || targetMsg?.[k] || quoted?.message?.[k]);
-      const media = inner?.[key] || targetMsg?.[key] || quoted?.message?.[key];
-
-      if (!media) {
-        return reply('That is not a view-once media message (or media key unavailable).');
-      }
+      const targetMsg = quoted;
+      const msgObj = {
+        key: targetMsg.key || m.key,
+        message: targetMsg.message || targetMsg
+      };
 
       try {
-        const type = key.replace('Message', '');
-        const chunks = [];
-        for await (const c of await downloadContent(media, type)) chunks.push(c);
+        const buffer = await downloadMediaMessage(
+          msgObj,
+          'buffer',
+          {},
+          { logger: sock.logger }
+        );
+
+        if (!buffer) return reply('Could not download media.');
+
+        const inner = targetMsg.message?.viewOnceMessage?.message 
+          || targetMsg.message?.viewOnceMessageV2?.message 
+          || targetMsg.message?.viewOnceMessageV2Extension?.message
+          || targetMsg.message?.ephemeralMessage?.message?.viewOnceMessage?.message
+          || targetMsg.message?.ephemeralMessage?.message?.viewOnceMessageV2?.message
+          || targetMsg.message 
+          || targetMsg;
+
+        const key = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => inner[k] || targetMsg[k]);
+        const media = inner[key] || targetMsg[key];
+        const type = key ? key.replace('Message', '') : 'image';
+
         await sock.sendMessage(m.key.remoteJid, {
-          [type]: Buffer.concat(chunks),
-          mimetype: media.mimetype,
-          caption: media.caption || ''
+          [type]: buffer,
+          mimetype: media?.mimetype || (type === 'image' ? 'image/jpeg' : type === 'video' ? 'video/mp4' : 'audio/mp4'),
+          caption: media?.caption || ''
         }, { quoted: m });
       } catch (e) {
-        console.error('vv:', e.message);
+        console.error('vv error:', e.message);
         await reply('Could not download it. The media may be unavailable or expired.');
       }
     }
