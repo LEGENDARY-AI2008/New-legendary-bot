@@ -1,6 +1,9 @@
 const { downloadMediaMessage } = require('baileys');
 
+const viewOnceCache = new Map(); // id -> { buffer, type, mimetype, caption }
+
 module.exports = {
+  viewOnceCache,
   vv: {
     desc: 'Download/view any view-once message (reply to it)',
     cat: 'Tools',
@@ -9,6 +12,22 @@ module.exports = {
         return reply('Reply to any view-once message with .vv or .viewonce');
       }
 
+      const qId = quoted.key?.id;
+      if (qId && viewOnceCache.has(qId)) {
+        const cached = viewOnceCache.get(qId);
+        try {
+          await sock.sendMessage(m.key.remoteJid, {
+            [cached.type]: cached.buffer,
+            mimetype: cached.mimetype,
+            caption: cached.caption || ''
+          }, { quoted: m });
+          return;
+        } catch (e) {
+          console.error('cached vv send error:', e.message);
+        }
+      }
+
+      // Fallback: try downloadMediaMessage
       const targetMsg = quoted;
       const msgObj = {
         key: targetMsg.key || m.key,
@@ -23,7 +42,7 @@ module.exports = {
           { logger: sock.logger }
         );
 
-        if (!buffer) return reply('Could not download media.');
+        if (!buffer) return reply('Could not download media. The view-once media may have already expired or been viewed before the bot cached it.');
 
         const inner = targetMsg.message?.viewOnceMessage?.message 
           || targetMsg.message?.viewOnceMessageV2?.message 

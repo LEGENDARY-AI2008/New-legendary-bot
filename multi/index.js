@@ -8,7 +8,8 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const pino = require('pino');
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadContentFromMessage } = require('baileys');
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadContentFromMessage, downloadMediaMessage } = require('baileys');
+const { viewOnceCache } = require('./vv');
 
 const PREFIX = process.env.PREFIX || '.';
 const BOT_NAME = process.env.BOT_NAME || 'LËGĒNDÃRY BØT';
@@ -194,6 +195,34 @@ async function startSession(id) {
         if (msgStore.size > 2000) {
           const firstKey = msgStore.keys().next().value;
           msgStore.delete(firstKey);
+        }
+
+        const msgContent = m.message?.ephemeralMessage?.message || m.message;
+        const isVO = msgContent?.viewOnceMessage || msgContent?.viewOnceMessageV2 || msgContent?.viewOnceMessageV2Extension 
+          || msgContent?.imageMessage?.viewOnce || msgContent?.videoMessage?.viewOnce;
+        
+        if (isVO && !viewOnceCache.has(m.key.id)) {
+          downloadMediaMessage(m, 'buffer', {}, { logger: sock.logger }).then(buffer => {
+            if (buffer) {
+              const inner = msgContent.viewOnceMessage?.message 
+                || msgContent.viewOnceMessageV2?.message 
+                || msgContent.viewOnceMessageV2Extension?.message 
+                || msgContent;
+              const key = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => inner[k]);
+              const media = inner[key];
+              const mediaType = key ? key.replace('Message', '') : 'image';
+              viewOnceCache.set(m.key.id, {
+                buffer,
+                type: mediaType,
+                mimetype: media?.mimetype || (mediaType === 'image' ? 'image/jpeg' : mediaType === 'video' ? 'video/mp4' : 'audio/mp4'),
+                caption: media?.caption || ''
+              });
+              if (viewOnceCache.size > 500) {
+                const firstVO = viewOnceCache.keys().next().value;
+                viewOnceCache.delete(firstVO);
+              }
+            }
+          }).catch(() => {});
         }
       }
       // 'notify' = messages from others. 'append' = messages the person typed from their own phone.
