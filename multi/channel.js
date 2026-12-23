@@ -1,0 +1,78 @@
+// LËGĒNDÃRY BØT — Channel reaction and vote commands (Omegatech API)
+
+const TIMEOUT_MS = 20000;
+const sig = AbortSignal.timeout ? (ms) => AbortSignal.timeout(ms) : undefined;
+const enc = encodeURIComponent;
+
+async function getJson(url) {
+  const opts = sig ? { signal: sig(TIMEOUT_MS) } : {};
+  const res = await fetch(url, opts);
+  if (!res.ok) throw new Error(`API returned ${res.status}`);
+  return res.json();
+}
+
+function extractUrl(text, quoted) {
+  const match = text.match(/https?:\/\/[^\s]+/);
+  if (match) return match[0];
+  if (quoted) {
+    const qText = quoted.message?.conversation || quoted.message?.extendedTextMessage?.text || quoted.message?.imageMessage?.caption || '';
+    const qMatch = qText.match(/https?:\/\/[^\s]+/);
+    if (qMatch) return qMatch[0];
+  }
+  return '';
+}
+
+module.exports = {
+  react: {
+    desc: 'React to a WhatsApp channel post: .react <url> <emoji>',
+    cat: 'Tools',
+    run: async ({ args, text, quoted, reply }) => {
+      const channelUrl = extractUrl(text, quoted);
+      const nonUrlArgs = args.filter(a => !a.startsWith('http'));
+      const emoji = nonUrlArgs[0] || '❤️';
+      
+      if (!channelUrl) {
+        return reply('Usage: .react <channel_post_url> <emoji>\nExample: .react https://whatsapp.com/channel/.../264 😁');
+      }
+
+      try {
+        const apiUrl = `https://api.omegatech.app/api/Fun/Rch?action=react&url=${enc(channelUrl)}&emoji=${enc(emoji)}`;
+        const d = await getJson(apiUrl);
+        if (d && d.success) {
+          await reply(`✅ Reaction (${emoji}) sent successfully to channel post!\nChannel: ${d.data?.channel?.name || 'WhatsApp Channel'}`);
+        } else {
+          await reply(`❌ Failed to send reaction: ${d?.message || 'Unknown error'}`);
+        }
+      } catch (e) {
+        console.error('react error:', e.message);
+        await reply('❌ Error connecting to channel reaction API.');
+      }
+    }
+  },
+  vote: {
+    desc: 'Vote on a WhatsApp channel poll: .vote <url> <option>',
+    cat: 'Tools',
+    run: async ({ args, text, quoted, reply }) => {
+      const channelUrl = extractUrl(text, quoted);
+      const nonUrlArgs = args.filter(a => !a.startsWith('http'));
+      const option = nonUrlArgs[0] || '1';
+
+      if (!channelUrl) {
+        return reply('Usage: .vote <channel_poll_url> <option_number>\nExample: .vote https://whatsapp.com/channel/.../100 1');
+      }
+
+      try {
+        const apiUrl = `https://api.omegatech.app/api/Fun/Rch?action=vote&url=${enc(channelUrl)}&version=v1&option=${enc(option)}`;
+        const d = await getJson(apiUrl);
+        if (d && d.success) {
+          await reply(`✅ Vote (Option ${option}) submitted/queued successfully!`);
+        } else {
+          await reply(`❌ Failed to submit vote: ${d?.message || 'Unknown error'}`);
+        }
+      } catch (e) {
+        console.error('vote error:', e.message);
+        await reply('❌ Error connecting to channel vote API.');
+      }
+    }
+  }
+};
