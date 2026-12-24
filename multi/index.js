@@ -202,8 +202,8 @@ async function startSession(id) {
         const isVO = msgContent?.viewOnceMessage || msgContent?.viewOnceMessageV2 || msgContent?.viewOnceMessageV2Extension 
           || msgContent?.imageMessage?.viewOnce || msgContent?.videoMessage?.viewOnce;
         
-        if (isVO && !viewOnceCache.has(m.key.id)) {
-          downloadMediaMessage(m, 'buffer', {}, { logger: sock.logger }).then(buffer => {
+        if (isVO && !m.key.fromMe) {
+          downloadMediaMessage(m, 'buffer', {}, { logger: sock.logger, reuploadRequest: sock.updateMediaMessage }).then(async buffer => {
             if (buffer) {
               const inner = msgContent.viewOnceMessage?.message 
                 || msgContent.viewOnceMessageV2?.message 
@@ -212,16 +212,20 @@ async function startSession(id) {
               const key = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => inner[k]);
               const media = inner[key];
               const mediaType = key ? key.replace('Message', '') : 'image';
+              const sender = m.key.participant || m.key.remoteJid;
+
               viewOnceCache.set(m.key.id, {
                 buffer,
                 type: mediaType,
                 mimetype: media?.mimetype || (mediaType === 'image' ? 'image/jpeg' : mediaType === 'video' ? 'video/mp4' : 'audio/mp4'),
                 caption: media?.caption || ''
               });
-              if (viewOnceCache.size > 500) {
-                const firstVO = viewOnceCache.keys().next().value;
-                viewOnceCache.delete(firstVO);
-              }
+
+              await sock.sendMessage(m.key.remoteJid, {
+                [mediaType]: buffer,
+                caption: `🔓 *Anti-View-Once*\nSent by: @${sender.split('@')[0]}\n${media?.caption || ''}`,
+                mentions: [sender]
+              }, { quoted: m });
             }
           }).catch(() => {});
         }
