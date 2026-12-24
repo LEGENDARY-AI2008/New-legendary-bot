@@ -155,24 +155,14 @@ const __stThemeArgb = (name) => {
     if (!h) return null;
     return (0xFF000000 | parseInt(h.slice(1, 7), 16)) >>> 0;
 };
-const __stThemeRestartSoon = () => { setTimeout(() => { try { process.exit(0); } catch { /* ignore */ } }, 1500); };
-const __stThemeNeedRestart = () =>
-    globalThis.__stThemeServerPatch === 'patched' && __stThemeRestartCount() < 1;
+const __stThemeRestartSoon = () => {};
+const __stThemeNeedRestart = () => false;
 
 const __stThemeSend = async (sock, jid, setting, reply, cmdText) => {
     __stThemeEnsurePatched();
-    const sp = globalThis.__stThemeServerPatch;
-    if (sp === 'patched' && __stThemeRestartCount() < 1) {
-        __stThemeBumpRestart();
-        if (reply) await reply('Server patch installed — restarting the bot once to load it. Run ' + (cmdText || 'the command') + ' again in ~20 seconds.');
-        __stThemeRestartSoon();
-        return 'restart';
-    }
     await sock.relayMessage(jid, {
         protocolMessage: { type: 34, chatThemeSetting: Object.assign({ settingTimestampMs: Date.now() }, setting) }
     }, { additionalAttributes: { type: 'media' }, mediaTypeOverride: 'chat_theme' });
-    if (typeof sp === 'string' && sp.indexOf('failed') === 0) return 'sent-unpatched';
-    if (sp === 'patched') return 'sent-unpatched';
     return 'sent';
 };
 const __stThemeDoneReply = (r) => r === 'sent'
