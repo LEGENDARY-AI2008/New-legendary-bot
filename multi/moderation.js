@@ -135,6 +135,13 @@ const warn = {
     const target = resolveTarget({ args, quoted, mentioned });
     if (!target) return reply('Reply to the person, @mention them, or give a number: .warn 234... [reason]');
     const reason = (quoted || mentioned?.length ? args : args.slice(1)).join(' ') || 'No reason given';
+    
+    if (quoted && quoted.key) {
+      try {
+        await sock.sendMessage(ctx.jid, { delete: quoted.key });
+      } catch {}
+    }
+
     const key = `warn:${ctx.jid}:${bareNumber(target)}`;
     const count = await db(['INCR', key]);
     if (count >= WARN_LIMIT) {
