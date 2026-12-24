@@ -1316,6 +1316,189 @@ const affirmation = {
   }
 };
 
+const password = {
+  cat: 'Tools', desc: 'Generate secure random password: .password [length]',
+  run: async ({ args, reply }) => {
+    const len = parseInt(args[0], 10) || 12;
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789@#$%&*!';
+    let pass = '';
+    for (let i = 0; i < Math.min(Math.max(len, 6), 64); i++) {
+      pass += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    await reply(`🔐 *Secure Password*\n\n\`${pass}\``);
+  }
+};
+
+const uuidGen = {
+  cat: 'Tools', desc: 'Generate a random UUID',
+  run: async ({ reply }) => {
+    const id = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+      const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+    await reply(`🆔 *UUID v4*\n\n\`${id}\``);
+  }
+};
+
+const b64enc = {
+  cat: 'Tools', desc: 'Encode text to base64: .base64encode <text>',
+  run: async ({ args, reply }) => {
+    const text = args.join(' ');
+    if (!text) return reply('Provide text to encode.');
+    const encoded = Buffer.from(text).toString('base64');
+    await reply(`🔤 *Base64 Encode*\n\n\`${encoded}\``);
+  }
+};
+
+const b64dec = {
+  cat: 'Tools', desc: 'Decode base64 to text: .base64decode <text>',
+  run: async ({ args, reply }) => {
+    const text = args.join(' ');
+    if (!text) return reply('Provide base64 to decode.');
+    try {
+      const decoded = Buffer.from(text, 'base64').toString('utf-8');
+      await reply(`🔓 *Base64 Decode*\n\n\`${decoded}\``);
+    } catch {
+      await reply('❌ Invalid base64 string.');
+    }
+  }
+};
+
+const loremGen = {
+  cat: 'Tools', desc: 'Generate Lorem Ipsum text',
+  run: async ({ reply }) => {
+    const text = 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.';
+    await reply(`📜 *Lorem Ipsum*\n\n${text}`);
+  }
+};
+
+const hashGen = {
+  cat: 'Tools', desc: 'Generate SHA256 hash: .hash <text>',
+  run: async ({ args, reply }) => {
+    const text = args.join(' ');
+    if (!text) return reply('Provide text to hash.');
+    const crypto = require('crypto');
+    const hash = crypto.createHash('sha256').update(text).digest('hex');
+    await reply(`#️⃣ *SHA256 Hash*\n\n\`${hash}\``);
+  }
+};
+
+const textToBinary = {
+  cat: 'Tools', desc: 'Convert text to binary: .binary <text>',
+  run: async ({ args, reply }) => {
+    const text = args.join(' ');
+    if (!text) return reply('Provide text.');
+    const bin = text.split('').map(char => char.charCodeAt(0).toString(2).padStart(8, '0')).join(' ');
+    await reply(`🤖 *Binary*\n\n\`${bin}\``);
+  }
+};
+
+const leetSpeak = {
+  cat: 'Tools', desc: 'Convert text to 1337 speak: .leet <text>',
+  run: async ({ args, reply }) => {
+    const text = args.join(' ');
+    if (!text) return reply('Provide text.');
+    const leet = text.toLowerCase().replace(/a/g, '4').replace(/e/g, '3').replace(/i/g, '1').replace(/o/g, '0').replace(/s/g, '$').replace(/t/g, '7');
+    await reply(`😎 *1337 Speak*\n\n${leet}`);
+  }
+};
+
+const textReverse = {
+  cat: 'Tools', desc: 'Reverse text: .reverse <text>',
+  run: async ({ args, reply }) => {
+    const text = args.join(' ');
+    if (!text) return reply('Provide text.');
+    await reply(text.split('').reverse().join(''));
+  }
+};
+
+const mockText = {
+  cat: 'Tools', desc: 'Spongebob mock text: .mock <text>',
+  run: async ({ args, reply }) => {
+    const text = args.join(' ');
+    if (!text) return reply('Provide text.');
+    const mocked = text.split('').map((c, i) => i % 2 === 0 ? c.toLowerCase() : c.toUpperCase()).join('');
+    await reply(`🧽 ${mocked}`);
+  }
+};
+
+const vaporwaveText = {
+  cat: 'Tools', desc: 'Vaporwave aesthetic text: .vaporwave <text>',
+  run: async ({ args, reply }) => {
+    const text = args.join(' ');
+    if (!text) return reply('Provide text.');
+    const vapor = text.split('').map(c => {
+      const code = c.charCodeAt(0);
+      return (code >= 33 && code <= 126) ? String.fromCharCode(code + 65248) : c;
+    }).join('');
+    await reply(`🌸 ${vapor}`);
+  }
+};
+
+const shuffleWords = {
+  cat: 'Tools', desc: 'Shuffle text words: .shuffled <text>',
+  run: async ({ args, reply }) => {
+    const text = args.join(' ');
+    if (!text) return reply('Provide text.');
+    const words = text.split(' ').sort(() => Math.random() - 0.5).join(' ');
+    await reply(`🔀 ${words}`);
+  }
+};
+
+const rollDice = {
+  cat: 'Fun', desc: 'Roll a dice: .roll [sides]',
+  run: async ({ args, reply }) => {
+    const sides = parseInt(args[0], 10) || 6;
+    const roll = Math.floor(Math.random() * sides) + 1;
+    await reply(`🎲 You rolled a *${roll}* (out of ${sides})`);
+  }
+};
+
+const calcExpr = {
+  cat: 'Tools', desc: 'Calculate math expression: .calc 2 + 2 * 5',
+  run: async ({ args, reply }) => {
+    const expr = args.join(' ');
+    if (!expr) return reply('Provide expression: .calc 5 * 10');
+    try {
+      const sanitized = expr.replace(/[^0-9+\-*/().%\s]/g, '');
+      const result = Function(`'use strict'; return (${sanitized})`)();
+      await reply(`🔢 *Calculation*\n\n${expr} = *${result}*`);
+    } catch {
+      await reply('❌ Invalid math expression.');
+    }
+  }
+};
+
+const morseCode = {
+  cat: 'Tools', desc: 'Convert text to morse code: .morse <text>',
+  run: async ({ args, reply }) => {
+    const text = args.join(' ').toUpperCase();
+    if (!text) return reply('Provide text.');
+    const morseMap = { A: '.-', B: '-...', C: '-.-.', D: '-..', E: '.', F: '..-.', G: '--.', H: '....', I: '..', J: '.---', K: '-.-', L: '.-..', M: '--', N: '-.', O: '---', P: '.--.', Q: '--.-', R: '.-.', S: '...', T: '-', U: '..-', V: '...-', W: '.--', X: '-..-', Y: '-.--', Z: '--..', ' ': '/' };
+    const morse = text.split('').map(c => morseMap[c] || c).join(' ');
+    await reply(`📟 *Morse Code*\n\n\`${morse}\``);
+  }
+};
+
+const reverseWords = {
+  cat: 'Tools', desc: 'Reverse word order: .reversewords <text>',
+  run: async ({ args, reply }) => {
+    const text = args.join(' ');
+    if (!text) return reply('Provide text.');
+    await reply(text.split(' ').reverse().join(' '));
+  }
+};
+
+const slugifyText = {
+  cat: 'Tools', desc: 'Slugify text: .slugify <text>',
+  run: async ({ args, reply }) => {
+    const text = args.join(' ');
+    if (!text) return reply('Provide text.');
+    const slug = text.toLowerCase().replace(/[^\w ]+/g, '').replace(/ +/g, '-');
+    await reply(`🔗 \`${slug}\``);
+  }
+};
+
 const motivation = {
   cat: 'Fun', desc: 'Motivational quote',
   run: async ({ reply }) => {
@@ -1356,4 +1539,8 @@ module.exports = {
   wanted_info, wasted_info, rainbow_info, jail_info, invert_info, rip_info, trigger_info, mnm_info,
   // Knowledge
   trivia, mathquiz, capitalquiz, acronym, mathsolve,
+  // Extra Ported Commands
+  password, uuidGen, b64enc, b64dec, loremGen, hashGen, textToBinary, leetSpeak,
+  textReverse, mockText, vaporwaveText, shuffleWords, rollDice, calcExpr,
+  morseCode, reverseWords, slugifyText,
 };
