@@ -1,11 +1,8 @@
 // LËGĒNDÃRY BØT — stickers.js
-// .sticker  — image (direct or replied) -> webp sticker
-// .toimg    — sticker (replied) -> png image
-// .ttp      — text -> webp sticker
-//
-// Needs "sharp" (image/webp conversion) and "node-webpmux" (pure JS, adds pack/author
-// metadata so the sticker shows "LËGĒNDÃRY LAB" as its source). Neither needs ffmpeg.
-// Animated stickers from video clips would need ffmpeg too — not covered here yet.
+// .sticker      — image (direct or replied) -> webp sticker
+// .toimg        — sticker (replied) -> png image
+// .ttp          — text -> webp sticker
+// .audiosticker — video (direct or replied) -> WhatsApp sound sticker (webp + ogg opus)
 
 async function bufferFromMessage(node, type, downloadContent) {
   const stream = await downloadContent(node, type);
@@ -131,4 +128,55 @@ const ttp = {
   }
 };
 
-module.exports = { sticker, toimg, ttp };
+const audiosticker = {
+  cat: 'Sticker',
+  desc: 'Video → audio sticker: send or reply to a video with .audiosticker',
+  run: async ({ m, quoted, reply, downloadContent, sock }) => {
+    const fs = require('fs');
+    const path = require('path');
+    const os = require('os');
+    const crypto = require('crypto');
+    const { execSync } = require('child_process');
+
+    const node = m.message?.videoMessage || quoted?.message?.videoMessage;
+    if (!node) return reply('Send a video with caption .audiosticker, or reply to a video with .audiosticker');
+
+    const tmpId = crypto.randomBytes(8).toString('hex');
+    const inputPath = path.join(os.tmpdir(), `input_${tmpId}.mp4`);
+    const webpPath = path.join(os.tmpdir(), `sticker_${tmpId}.webp`);
+    const audioPath = path.join(os.tmpdir(), `audio_${tmpId}.ogg`);
+
+    try {
+      await reply('⏳ Processing audio sticker...');
+      const buffer = await bufferFromMessage(node, 'video', downloadContent);
+      fs.writeFileSync(inputPath, buffer);
+
+      // Generate animated WebP sticker
+      execSync(`ffmpeg -y -i "${inputPath}" -vf "scale=512:512:force_original_aspect_ratio=decrease,fps=15,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000" -loop 0 -an -vcodec libwebp -lossless 0 -q:v 70 -preset default "${webpPath}"`, { timeout: 30000 });
+
+      // Generate Ogg Opus audio track
+      execSync(`ffmpeg -y -i "${inputPath}" -vn -c:a libopus -b:a 32k -ac 1 -t 30 "${audioPath}"`, { timeout: 30000 });
+
+      const webpBuffer = fs.readFileSync(webpPath);
+      const audioBuffer = fs.readFileSync(audioPath);
+      const branded = await brandSticker(webpBuffer);
+
+      await sock.sendMessage(
+        m.key.remoteJid,
+        {
+          sticker: branded,
+          sound: audioBuffer
+        },
+        { quoted: m }
+      );
+    } catch (e) {
+      await reply(`❌ Could not create audio sticker: ${e.message}`);
+    } finally {
+      try { if (fs.existsSync(inputPath)) fs.unlinkSync(inputPath); } catch {}
+      try { if (fs.existsSync(webpPath)) fs.unlinkSync(webpPath); } catch {}
+      try { if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath); } catch {}
+    }
+  }
+};
+
+module.exports = { sticker, toimg, ttp, audiosticker };
