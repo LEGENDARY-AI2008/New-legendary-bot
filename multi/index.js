@@ -293,6 +293,7 @@ const builtins = {
   ping: { desc: 'Check the bot is alive', run: async ({ reply }) => reply('🏓 Pong!') },
   alive: { desc: 'Bot status', run: async ({ reply }) => reply(`✅ ${BOT_NAME} is online.`) },
   menu: { desc: 'List all commands', run: menuRun },
+  uptime: { desc: 'Show bot uptime', cat: 'Main', run: async ({ reply }) => reply(`⏱️ Bot Uptime: *${uptimeText()}*`) },
   owner: { desc: 'Owner info', run: async ({ reply }) => reply(`👑 Bot by Praise Ayantunde\n${SUPPORT_LINK}`) },
   support: { desc: 'Support group link', run: async ({ reply }) => reply(`💬 Support group:\n${SUPPORT_LINK}`) },
   jid: { desc: 'Show this chat id', run: async ({ m, reply }) => reply(m.key.remoteJid) },
@@ -418,7 +419,7 @@ Object.assign(builtins, API_COMMANDS, STICKER_COMMANDS, AI_COMMANDS, VV_COMMANDS
 // ---------- menu (Kord-style layout) ----------
 const CATEGORY_ORDER = ['Main', 'AI', 'Sticker', 'Fun', 'Tools', 'Search', 'Convert', 'Group', 'Chat', 'Custom', 'Other'];
 const CATEGORY = {
-  Main: ['ping', 'alive', 'menu', 'pair', 'owner', 'support', 'jid', 'time', 'date', 'mode'],
+  Main: ['ping', 'alive', 'menu', 'uptime', 'pair', 'owner', 'support', 'jid', 'time', 'date', 'mode'],
   Fun: ['flip', 'dice', 'rand', 'choose', '8ball', 'joke', 'quote', 'motivate'],
   Tools: ['calc', 'echo', 'reverse', 'upper', 'lower', 'count'],
   Group: ['tagall', 'groupinfo', 'grouplink', 'welcome', 'bye', 'rules'],
