@@ -175,35 +175,42 @@ const audiosticker = {
     const os = require('os');
     const crypto = require('crypto');
     const { execSync } = require('child_process');
+    const { Sticker } = require('wa-sticker-formatter');
 
     const node = m.message?.videoMessage || quoted?.message?.videoMessage;
     if (!node) return reply('Send a video with caption .audiosticker, or reply to a video with .audiosticker');
 
     const tmpId = crypto.randomBytes(8).toString('hex');
     const inputPath = path.join(os.tmpdir(), `input_${tmpId}.mp4`);
-    const webpPath = path.join(os.tmpdir(), `sticker_${tmpId}.webp`);
     const audioPath = path.join(os.tmpdir(), `audio_${tmpId}.ogg`);
 
     try {
       await reply('⏳ Processing audio sticker...');
       const buffer = await bufferFromMessage(node, 'video', downloadContent);
-      fs.writeFileSync(inputPath, buffer);
 
-      // Generate animated WebP sticker
-      execSync(`"${ffmpegPath}" -y -i "${inputPath}" -vf "scale=512:512:force_original_aspect_ratio=decrease,fps=15,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000" -loop 0 -an -vcodec libwebp -lossless 0 -q:v 70 -preset default "${webpPath}"`, { timeout: 30000 });
+      // Use wa-sticker-formatter natively (zero ffmpeg binary required for sticker)
+      const sticker = new Sticker(buffer, {
+        pack: 'LËGĒNDÃRY BØT',
+        author: 'Praise Ayantunde',
+        type: 'full',
+        quality: 70
+      });
+      const webpBuffer = await sticker.toBuffer();
 
-      // Generate Ogg Opus audio track
-      execSync(`"${ffmpegPath}" -y -i "${inputPath}" -vn -c:a libopus -b:a 32k -ac 1 -t 30 "${audioPath}"`, { timeout: 30000 });
+      let audioBuffer = null;
+      try {
+        fs.writeFileSync(inputPath, buffer);
+        execSync(`"${ffmpegPath}" -y -i "${inputPath}" -vn -c:a libopus -b:a 32k -ac 1 -t 30 "${audioPath}"`, { timeout: 30000 });
+        if (fs.existsSync(audioPath)) audioBuffer = fs.readFileSync(audioPath);
+      } catch {}
 
-      const webpBuffer = fs.readFileSync(webpPath);
-      const audioBuffer = fs.readFileSync(audioPath);
       const branded = await brandSticker(webpBuffer);
 
       await sock.sendMessage(
         m.key.remoteJid,
         {
           sticker: branded,
-          sound: audioBuffer
+          ...(audioBuffer ? { sound: audioBuffer } : {})
         },
         { quoted: m }
       );
@@ -211,7 +218,6 @@ const audiosticker = {
       await reply(`❌ Could not create audio sticker: ${e.message}`);
     } finally {
       try { if (fs.existsSync(inputPath)) fs.unlinkSync(inputPath); } catch {}
-      try { if (fs.existsSync(webpPath)) fs.unlinkSync(webpPath); } catch {}
       try { if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath); } catch {}
     }
   }
