@@ -278,6 +278,7 @@ const MOTIVATION = [
 const TEXT_COMMANDS = [
   { name: 'rules', reply: 'Group rules: respect everyone, no spam, no insults. Admins decide the rest.' },
   { name: 'about', reply: `${'LËGĒNDÃRY BØT'} — a WhatsApp bot for groups and fun. Type .menu to see commands.\n\n🤖 Get your bot at: ${PAIRING_SITE}` },
+  { name: 'pair', reply: `🤖 *LËGĒNDÃRY BØT — PAIRING SITE*\n\nTo pair your own bot session, visit:\n${PAIRING_SITE}` },
   { name: 'thanks', reply: 'You are welcome! 🙏' },
   { name: 'goodmorning', reply: 'Good morning! ☀️ Have a blessed day.' },
   { name: 'goodnight', reply: 'Good night! 🌙 Rest well.' },
@@ -417,7 +418,7 @@ Object.assign(builtins, API_COMMANDS, STICKER_COMMANDS, AI_COMMANDS, VV_COMMANDS
 // ---------- menu (Kord-style layout) ----------
 const CATEGORY_ORDER = ['Main', 'AI', 'Sticker', 'Fun', 'Tools', 'Search', 'Convert', 'Group', 'Chat', 'Custom', 'Other'];
 const CATEGORY = {
-  Main: ['ping', 'alive', 'menu', 'owner', 'support', 'jid', 'time', 'date', 'mode'],
+  Main: ['ping', 'alive', 'menu', 'pair', 'owner', 'support', 'jid', 'time', 'date', 'mode'],
   Fun: ['flip', 'dice', 'rand', 'choose', '8ball', 'joke', 'quote', 'motivate'],
   Tools: ['calc', 'echo', 'reverse', 'upper', 'lower', 'count'],
   Group: ['tagall', 'groupinfo', 'grouplink', 'welcome', 'bye', 'rules'],
