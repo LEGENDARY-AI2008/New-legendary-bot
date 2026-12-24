@@ -4,7 +4,8 @@
   "description": "LËGĒNDÃRY BØT — fresh rebuild, session-ID based",
   "main": "start.js",
   "scripts": {
-    "start": "node start.js"
+    "start": "node start.js",
+    "postinstall": "node node_modules/ffmpeg-static/install.js || true"
   },
   "dependencies": {
     "axios": "^1.7.9",

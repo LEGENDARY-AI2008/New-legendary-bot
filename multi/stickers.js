@@ -7,37 +7,22 @@
 let cachedFfmpegPath = null;
 function getOrInstallFfmpeg() {
   if (cachedFfmpegPath && require('fs').existsSync(cachedFfmpegPath)) return cachedFfmpegPath;
-  const { execSync } = require('child_process');
-  const fsSync = require('fs');
-  const path = require('path');
-  const os = require('os');
+  try {
+    const staticPath = require('ffmpeg-static');
+    if (staticPath && require('fs').existsSync(staticPath)) {
+      cachedFfmpegPath = staticPath;
+      return staticPath;
+    }
+  } catch {}
 
+  const { execSync } = require('child_process');
   try {
     execSync('ffmpeg -version', { stdio: 'ignore' });
     cachedFfmpegPath = 'ffmpeg';
     return 'ffmpeg';
   } catch {}
 
-  const localBin = path.join(os.tmpdir(), 'legendary-ffmpeg');
-  if (fsSync.existsSync(localBin)) {
-    try {
-      execSync(`"${localBin}" -version`, { stdio: 'ignore' });
-      cachedFfmpegPath = localBin;
-      return localBin;
-    } catch {}
-  }
-
-  try {
-    fsSync.mkdirSync(path.dirname(localBin), { recursive: true });
-    const url = 'https://github.com/eugeneware/ffmpeg-static/releases/download/b5.0/linux-x64';
-    execSync(`curl -L -s -o "${localBin}" "${url}" || wget -q -O "${localBin}" "${url}"`, { timeout: 60000 });
-    execSync(`chmod +x "${localBin}"`, { timeout: 5000 });
-    execSync(`"${localBin}" -version`, { stdio: 'ignore' });
-    cachedFfmpegPath = localBin;
-    return localBin;
-  } catch {
-    return 'ffmpeg';
-  }
+  return 'ffmpeg';
 }
 
 const ffmpegPath = getOrInstallFfmpeg();
