@@ -1,3 +1,5 @@
+const { downloadMediaMessage } = require('baileys');
+
 module.exports = {
   vv: {
     desc: 'Open any view-once message (reply to it)',
@@ -8,25 +10,52 @@ module.exports = {
       }
 
       try {
-        let msg = quoted.message || quoted;
-        const inner = msg.ephemeralMessage?.message || msg;
-        const vo = inner.viewOnceMessage?.message || inner.viewOnceMessageV2?.message || inner.viewOnceMessageV2Extension?.message;
+        const rawMsg = quoted.message || quoted;
+        const msgObj = {
+          key: quoted.key || m.key,
+          message: rawMsg
+        };
 
-        let forwardMsg = msg;
-        if (vo) {
-          forwardMsg = { ...vo };
-          const t = Object.keys(forwardMsg)[0];
-          if (forwardMsg[t] && typeof forwardMsg[t] === 'object') {
-            delete forwardMsg[t].viewOnce;
-          }
+        // Try downloading buffer first (with reupload request)
+        let buffer = null;
+        try {
+          buffer = await downloadMediaMessage(
+            msgObj,
+            'buffer',
+            {},
+            { logger: sock.logger, reuploadRequest: sock.updateMediaMessage }
+          );
+        } catch {}
+
+        if (buffer && Buffer.isBuffer(buffer)) {
+          const inner = rawMsg.ephemeralMessage?.message?.viewOnceMessage?.message 
+            || rawMsg.ephemeralMessage?.message?.viewOnceMessageV2?.message
+            || rawMsg.ephemeralMessage?.message?.viewOnceMessageV2Extension?.message
+            || rawMsg.viewOnceMessage?.message 
+            || rawMsg.viewOnceMessageV2?.message 
+            || rawMsg.viewOnceMessageV2Extension?.message
+            || rawMsg;
+
+          const key = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => inner[k] || rawMsg[k]);
+          const media = inner[key] || rawMsg[key];
+          const type = key ? key.replace('Message', '') : 'image';
+
+          await sock.sendMessage(m.key.remoteJid, {
+            [type]: buffer,
+            mimetype: media?.mimetype || (type === 'image' ? 'image/jpeg' : type === 'video' ? 'video/mp4' : 'audio/mp4'),
+            caption: media?.caption || ''
+          }, { quoted: m });
+          return;
         }
 
+        // Fallback: forward method
         await sock.sendMessage(m.key.remoteJid, {
           forward: {
             key: quoted.key || m.key,
-            message: forwardMsg
+            message: rawMsg
           }
         }, { readViewOnce: true, quoted: m });
+
       } catch (e) {
         console.error('vv error:', e);
         await reply(`Could not open view-once message: ${e.message}`);
