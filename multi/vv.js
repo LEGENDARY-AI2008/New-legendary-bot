@@ -44,17 +44,17 @@ module.exports = {
             [type]: buffer,
             mimetype: media?.mimetype || (type === 'image' ? 'image/jpeg' : type === 'video' ? 'video/mp4' : 'audio/mp4'),
             caption: media?.caption || ''
-          }, { quoted: m });
+          });
           return;
         }
 
-        // Fallback: forward method
+        // Fallback: forward method without quoted option to prevent contextInfo crashes
         await sock.sendMessage(m.key.remoteJid, {
           forward: {
             key: quoted.key || m.key,
             message: rawMsg
           }
-        }, { readViewOnce: true, quoted: m });
+        }, { readViewOnce: true });
 
       } catch (e) {
         console.error('vv error:', e);
