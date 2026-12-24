@@ -5,7 +5,7 @@
 
 const sudo = require('./sudo');
 
-const INVITE_LINK_RE = /chat\.whatsapp\.com\/[A-Za-z0-9]+/i;
+const LINK_RE = /(https?:\/\/|www\.)[^\s]+/i;
 
 function numberToJid(raw) {
   const num = String(raw || '').replace(/[^0-9]/g, '');
@@ -185,7 +185,7 @@ async function guardAgainstLinks({ sock, m, text, db }) {
   const jid = m.key.remoteJid;
   if (!jid.endsWith('@g.us')) return false;
   if (m.key.fromMe) return false;
-  if (!INVITE_LINK_RE.test(text)) return false;
+  if (!LINK_RE.test(text)) return false;
 
   const enabled = (await db(['GET', `antilink:${jid}`])) === '1';
   if (!enabled) return false;
@@ -196,7 +196,7 @@ async function guardAgainstLinks({ sock, m, text, db }) {
     if (isGroupAdmin(meta, [sender])) return false; // admins are exempt
     await sock.sendMessage(jid, { delete: m.key } , {});
     await sock.sendMessage(jid, {
-      text: `🔗 Link removed — invite links aren't allowed here.`,
+      text: `🔗 Link removed — links aren't allowed here.`,
       mentions: [sender]
     });
   } catch (e) {
