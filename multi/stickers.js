@@ -4,6 +4,8 @@
 // .ttp          — text -> webp sticker
 // .audiosticker — video (direct or replied) -> WhatsApp sound sticker (webp + ogg opus)
 
+const ffmpegPath = require('ffmpeg-static');
+
 async function bufferFromMessage(node, type, downloadContent) {
   const stream = await downloadContent(node, type);
   const chunks = [];
@@ -152,10 +154,10 @@ const audiosticker = {
       fs.writeFileSync(inputPath, buffer);
 
       // Generate animated WebP sticker
-      execSync(`ffmpeg -y -i "${inputPath}" -vf "scale=512:512:force_original_aspect_ratio=decrease,fps=15,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000" -loop 0 -an -vcodec libwebp -lossless 0 -q:v 70 -preset default "${webpPath}"`, { timeout: 30000 });
+      execSync(`"${ffmpegPath}" -y -i "${inputPath}" -vf "scale=512:512:force_original_aspect_ratio=decrease,fps=15,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000" -loop 0 -an -vcodec libwebp -lossless 0 -q:v 70 -preset default "${webpPath}"`, { timeout: 30000 });
 
       // Generate Ogg Opus audio track
-      execSync(`ffmpeg -y -i "${inputPath}" -vn -c:a libopus -b:a 32k -ac 1 -t 30 "${audioPath}"`, { timeout: 30000 });
+      execSync(`"${ffmpegPath}" -y -i "${inputPath}" -vn -c:a libopus -b:a 32k -ac 1 -t 30 "${audioPath}"`, { timeout: 30000 });
 
       const webpBuffer = fs.readFileSync(webpPath);
       const audioBuffer = fs.readFileSync(audioPath);
