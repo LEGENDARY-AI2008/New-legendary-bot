@@ -4,7 +4,12 @@
 // .ttp          — text -> webp sticker
 // .audiosticker — video (direct or replied) -> WhatsApp sound sticker (webp + ogg opus)
 
-const ffmpegPath = require('ffmpeg-static');
+let ffmpegPath = 'ffmpeg';
+try {
+  ffmpegPath = require('ffmpeg-static');
+} catch {
+  // fallback to system ffmpeg
+}
 
 async function bufferFromMessage(node, type, downloadContent) {
   const stream = await downloadContent(node, type);
