@@ -8,21 +8,27 @@ module.exports = {
       }
 
       try {
-        let msg = quoted.message || quoted;
-        const inner = msg.ephemeralMessage?.message || msg;
-        const vo = inner.viewOnceMessage?.message || inner.viewOnceMessageV2?.message || inner.viewOnceMessageV2Extension?.message;
+        let msgToForward = JSON.parse(JSON.stringify(quoted));
+        let mContent = msgToForward.message || msgToForward;
+        if (mContent.ephemeralMessage) mContent = mContent.ephemeralMessage.message;
 
-        let forwardMsg = msg;
+        const vo = mContent?.viewOnceMessage?.message || mContent?.viewOnceMessageV2?.message || mContent?.viewOnceMessageV2Extension?.message;
         if (vo) {
-          forwardMsg = { ...vo };
-          const t = Object.keys(forwardMsg)[0];
-          if (forwardMsg[t]) delete forwardMsg[t].viewOnce;
+          const innerKey = Object.keys(vo)[0];
+          if (vo[innerKey] && typeof vo[innerKey] === 'object') {
+            delete vo[innerKey].viewOnce;
+          }
+          if (msgToForward.message?.ephemeralMessage?.message) {
+            msgToForward.message.ephemeralMessage.message = vo;
+          } else {
+            msgToForward.message = vo;
+          }
         }
 
-        await sock.sendMessage(m.key.remoteJid, { forward: { message: forwardMsg } }, { readViewOnce: true, quoted: m });
+        await sock.sendMessage(m.key.remoteJid, { forward: msgToForward }, { readViewOnce: true, quoted: m });
       } catch (e) {
-        console.error('vv error:', e.message);
-        await reply('Could not open view-once message. Make sure you replied to a valid view-once message.');
+        console.error('vv error:', e);
+        await reply(`Could not open view-once message: ${e.message}`);
       }
     }
   },
