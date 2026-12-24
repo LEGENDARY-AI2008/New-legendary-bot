@@ -27,7 +27,7 @@ module.exports = {
         }
       }
 
-      // Fallback: try downloadMediaMessage with robust unwrapping
+      // Fallback: try downloadMediaMessage with robust unwrapping and reupload request
       const rawMsg = quoted.message || quoted;
       const unwrapped = rawMsg.ephemeralMessage?.message 
         || rawMsg.viewOnceMessage?.message 
@@ -50,7 +50,7 @@ module.exports = {
           msgObj,
           'buffer',
           {},
-          { logger: sock.logger }
+          { logger: sock.logger, reuploadRequest: sock.updateMediaMessage }
         );
 
         if (!buffer) {
