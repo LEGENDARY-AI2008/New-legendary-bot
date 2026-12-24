@@ -5,7 +5,7 @@
 
 const sudo = require('./sudo');
 
-const LINK_RE = /https?:\/\/[^\s]+/i;
+const LINK_RE = /(https?:\/\/|www\.)[^\s]+/i;
 
 function numberToJid(raw) {
   const num = String(raw || '').replace(/[^0-9]/g, '');
