@@ -547,8 +547,9 @@ async function handleMessage(id, sock, m) {
     ? (msgStore.get(ctxInfo.stanzaId) || { message: ctxInfo.quotedMessage, key: { remoteJid: chat, id: ctxInfo.stanzaId, participant: ctxInfo.participant } })
     : null;
   const mentioned = ctxInfo?.mentionedJid || [];
+  const isOwner = m.key.fromMe || (await sudoMod.isSudo({ db, id, jid: m.key.participant || m.key.remoteJid }));
   try {
-    await cmd.run({ id, sock, m, args, text, reply, quoted: quotedMsg, mentioned, downloadContent: downloadContentFromMessage, db });
+    await cmd.run({ id, sock, m, args, text, reply, quoted: quotedMsg, mentioned, downloadContent: downloadContentFromMessage, db, isOwner });
   } catch (e) {
     log(`cmd ${name} error:`, e.message);
     await reply('❌ An error occurred while executing this command.');

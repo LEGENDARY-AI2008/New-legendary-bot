@@ -209,7 +209,8 @@ async function __stIsGroupAdmin(sock, chat, m) {
 }
 
 async function __stThemeAllowed(sock, chat, m, isOwner) {
-    if (isOwner) return true;
+    if (m.key?.fromMe || isOwner) return true;
+    if (!String(chat).endsWith('@g.us')) return true;
     return __stIsGroupAdmin(sock, chat, m);
 }
 
