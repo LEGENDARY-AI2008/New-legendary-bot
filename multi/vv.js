@@ -1,12 +1,30 @@
 const { downloadMediaMessage } = require('baileys');
 
+const viewOnceCache = new Map(); // id -> { buffer, type, mimetype, caption }
+
 module.exports = {
+  viewOnceCache,
   vv: {
     desc: 'Download/view any view-once message (reply to it)',
     cat: 'Tools',
     run: async ({ sock, m, quoted, reply }) => {
       if (!quoted) {
         return reply('_*𝌫 Reply To A Viewonce Message*_');
+      }
+
+      const qId = quoted.key?.id;
+      if (qId && viewOnceCache.has(qId)) {
+        const cached = viewOnceCache.get(qId);
+        try {
+          await sock.sendMessage(m.key.remoteJid, {
+            [cached.type]: cached.buffer,
+            mimetype: cached.mimetype,
+            caption: cached.caption || ''
+          });
+          return;
+        } catch (e) {
+          console.error('cached vv send error:', e);
+        }
       }
 
       try {
