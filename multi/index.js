@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const pino = require('pino');
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadContentFromMessage, downloadMediaMessage } = require('baileys');
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadContentFromMessage, downloadMediaMessage, makeInMemoryStore } = require('baileys');
 const { viewOnceCache } = require('./vv');
 
 const PREFIX = process.env.PREFIX || '.';
@@ -165,7 +165,9 @@ async function startSession(id) {
     shouldSyncHistoryMessage: () => false,
     browser: [BOT_NAME, 'Chrome', '1.0']
   });
-  running.set(id, { sock });
+  const store = makeInMemoryStore({ logger: pino({ level: 'silent' }) });
+  store.bind(sock.ev);
+  running.set(id, { sock, store });
 
   sock.ev.on('creds.update', async () => {
     await saveCreds();
@@ -557,8 +559,10 @@ async function handleMessage(id, sock, m) {
     || innerMsg.audioMessage?.contextInfo 
     || innerMsg.documentMessage?.contextInfo 
     || Object.values(innerMsg).find(v => v?.contextInfo)?.contextInfo;
+  const sessionInfo = running.get(id);
+  const store = sessionInfo?.store;
   const quotedMsg = ctxInfo?.stanzaId
-    ? (msgStore.get(ctxInfo.stanzaId) || { message: ctxInfo.quotedMessage, key: { remoteJid: chat, id: ctxInfo.stanzaId, participant: ctxInfo.participant } })
+    ? (store?.loadMessage(chat, ctxInfo.stanzaId) || msgStore.get(ctxInfo.stanzaId) || { message: ctxInfo.quotedMessage, key: { remoteJid: chat, id: ctxInfo.stanzaId, participant: ctxInfo.participant } })
     : null;
   const mentioned = ctxInfo?.mentionedJid || [];
   const isOwner = m.key.fromMe || (await sudoMod.isSudo({ db, id, jid: m.key.participant || m.key.remoteJid }));
