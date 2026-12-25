@@ -20,7 +20,7 @@ module.exports = {
             [cached.type]: cached.buffer,
             mimetype: cached.mimetype,
             caption: cached.caption || ''
-          });
+          }, { quoted: m });
           return;
         } catch (e) {
           console.error('cached vv send error:', e);
@@ -60,7 +60,7 @@ module.exports = {
           caption: media?.caption || ''
         };
 
-        await sock.sendMessage(m.key.remoteJid, msgContent);
+        await sock.sendMessage(m.key.remoteJid, msgContent, { quoted: m });
       } catch (err) {
         console.error('vv error:', err);
         if (/no downloadable media/i.test(err?.message || ''))
