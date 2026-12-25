@@ -1,4 +1,8 @@
 const { downloadMediaMessage } = require('baileys');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
 
 const viewOnceCache = new Map(); // id -> { buffer, type, mimetype, caption }
 
@@ -15,18 +19,25 @@ module.exports = {
       const qId = quoted.key?.id;
       if (qId && viewOnceCache.has(qId)) {
         const cached = viewOnceCache.get(qId);
+        let tmpCacheFile = null;
         try {
+          const ext = cached.type === 'image' ? 'jpg' : cached.type === 'video' ? 'mp4' : 'ogg';
+          tmpCacheFile = path.join(os.tmpdir(), `vv_cache_${crypto.randomBytes(8).toString('hex')}.${ext}`);
+          fs.writeFileSync(tmpCacheFile, cached.buffer);
+
           await sock.sendMessage(m.key.remoteJid, {
-            [cached.type]: cached.buffer,
-            mimetype: cached.mimetype,
+            [cached.type]: { url: tmpCacheFile },
             caption: cached.caption || ''
           }, { quoted: m });
+
+          setTimeout(() => { try { if (fs.existsSync(tmpCacheFile)) fs.unlinkSync(tmpCacheFile); } catch {} }, 5000);
           return;
         } catch (e) {
           console.error('cached vv send error:', e);
         }
       }
 
+      let tmpFile = null;
       try {
         let rawMsg = quoted.message || quoted;
         if (rawMsg.ephemeralMessage?.message) rawMsg = rawMsg.ephemeralMessage.message;
@@ -53,10 +64,13 @@ module.exports = {
         const key = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => mediaContent[k]);
         const media = mediaContent[key];
         const type = key ? key.replace('Message', '') : 'image';
+        const ext = type === 'image' ? 'jpg' : type === 'video' ? 'mp4' : 'ogg';
+
+        tmpFile = path.join(os.tmpdir(), `vv_${crypto.randomBytes(8).toString('hex')}.${ext}`);
+        fs.writeFileSync(tmpFile, buffer);
 
         const msgContent = {
-          [type]: buffer,
-          mimetype: media?.mimetype || (type === 'image' ? 'image/jpeg' : type === 'video' ? 'video/mp4' : 'audio/mp4'),
+          [type]: { url: tmpFile },
           caption: media?.caption || ''
         };
 
@@ -66,6 +80,10 @@ module.exports = {
         if (/no downloadable media/i.test(err?.message || ''))
           return reply('_*𝌫 Viewonce not available on this device*_');
         return reply('_*𝌫 Couldn\'t fetch that viewonce*_');
+      } finally {
+        if (tmpFile) {
+          setTimeout(() => { try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch {} }, 5000);
+        }
       }
     }
   },
