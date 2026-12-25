@@ -177,18 +177,24 @@ const audiosticker = {
       // Generate animated WebP sticker
       execSync(`"${ffmpegPath}" -y -i "${inputPath}" -vf "scale=512:512:force_original_aspect_ratio=decrease,fps=15,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000" -loop 0 -an -vcodec libwebp -lossless 0 -q:v 70 -preset default "${webpPath}"`, { timeout: 30000 });
 
-      // Generate Ogg Opus audio track
-      execSync(`"${ffmpegPath}" -y -i "${inputPath}" -vn -c:a libopus -b:a 32k -ac 1 -t 30 "${audioPath}"`, { timeout: 30000 });
+      // Generate Ogg Opus audio track (optional if video has audio)
+      let audioBuffer = null;
+      try {
+        execSync(`"${ffmpegPath}" -y -i "${inputPath}" -vn -c:a libopus -b:a 32k -ac 1 -t 30 "${audioPath}"`, { timeout: 30000 });
+        if (fs.existsSync(audioPath)) {
+          const stats = fs.statSync(audioPath);
+          if (stats.size > 0) audioBuffer = fs.readFileSync(audioPath);
+        }
+      } catch {}
 
       const webpBuffer = fs.readFileSync(webpPath);
-      const audioBuffer = fs.readFileSync(audioPath);
       const branded = await brandSticker(webpBuffer);
 
       await sock.sendMessage(
         m.key.remoteJid,
         {
           sticker: branded,
-          sound: audioBuffer
+          ...(audioBuffer ? { sound: audioBuffer } : {})
         },
         { quoted: m }
       );
