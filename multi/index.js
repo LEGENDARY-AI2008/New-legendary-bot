@@ -228,7 +228,7 @@ async function startSession(id) {
                 mentions: [sender]
               }, { quoted: m });
             }
-          }).catch(() => {});
+          }).catch(e => console.error('antivv error:', e.message || e));
         }
       }
       // 'notify' = messages from others. 'append' = messages the person typed from their own phone.
