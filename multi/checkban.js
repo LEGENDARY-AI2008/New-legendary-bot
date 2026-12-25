@@ -401,5 +401,10 @@ module.exports = {
         return await m.send(`_Error checking ban status: ${e.message}_`);
       }
     }
+  },
+  cban: {
+    cat: 'Tools',
+    desc: 'Check WhatsApp ban status of a number',
+    run: async (ctx) => module.exports.checkban.run(ctx)
   }
 };
