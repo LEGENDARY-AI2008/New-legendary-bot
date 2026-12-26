@@ -36,126 +36,39 @@ module.exports = {
 
       const qId = quoted.key?.id;
 
-      // Tier 1: Kord-Ai Native Server-Side Forward with readViewOnce: true (works on any replied view-once message instantly)
+      // Tier 1: Kord-Ai Native Server-Side Forward with readViewOnce: true
       try {
-        let msg = quoted.message || quoted;
-        if (msg.ephemeralMessage?.message) msg = msg.ephemeralMessage.message;
-        const vo = msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message || msg.viewOnceMessageV2Extension?.message;
-
-        let forwardMsg = msg;
-        if (vo) {
-          forwardMsg = { ...vo };
-          const t = Object.keys(forwardMsg)[0];
-          if (forwardMsg[t]) forwardMsg[t].viewOnce = false;
-        }
-
-        ensureCtx(forwardMsg);
-
-        const forwardPayload = {
-          key: quoted.key || { remoteJid: m.key.remoteJid, id: qId },
-          message: forwardMsg
-        };
-
+        ensureCtx(quoted);
         await sock.sendMessage(
           m.key.remoteJid,
-          { forward: forwardPayload },
+          { forward: quoted },
           { readViewOnce: true, quoted: m }
         );
         return;
       } catch (forwardErr) {
         console.log('Tier 1 native forward error:', forwardErr?.message);
-      }
-
-      // Tier 2: Check memory / Redis buffer cache
-      let cached = qId ? viewOnceCache.get(qId) : null;
-      if (!cached && qId && db) {
-        try {
-          const rawVo = await db(['GET', `vo_buf:${qId}`]);
-          if (rawVo) {
-            const parsed = JSON.parse(rawVo, bufferReviver);
-            cached = {
-              buffer: Buffer.from(parsed.buffer, 'base64'),
-              type: parsed.type,
-              mimetype: parsed.mimetype,
-              caption: parsed.caption
-            };
-            viewOnceCache.set(qId, cached);
+        
+        // Tier 2: Fetch full stored message from Redis if available and forward
+        if (qId && db) {
+          try {
+            const raw = await db(['GET', `msg:${qId}`]);
+            if (raw) {
+              const targetMsg = JSON.parse(raw, bufferReviver);
+              ensureCtx(targetMsg);
+              await sock.sendMessage(
+                m.key.remoteJid,
+                { forward: targetMsg },
+                { readViewOnce: true, quoted: m }
+              );
+              return;
+            }
+          } catch (dbErr) {
+            console.log('Tier 2 redis forward error:', dbErr?.message);
           }
-        } catch {}
-      }
-
-      if (cached) {
-        let tmpCacheFile = null;
-        try {
-          const ext = cached.type === 'image' ? 'jpg' : cached.type === 'video' ? 'mp4' : 'ogg';
-          tmpCacheFile = path.join(os.tmpdir(), `vv_cache_${crypto.randomBytes(8).toString('hex')}.${ext}`);
-          fs.writeFileSync(tmpCacheFile, cached.buffer);
-
-          await sock.sendMessage(m.key.remoteJid, {
-            [cached.type]: { url: tmpCacheFile },
-            caption: cached.caption || ''
-          }, { quoted: m });
-
-          setTimeout(() => { try { if (fs.existsSync(tmpCacheFile)) fs.unlinkSync(tmpCacheFile); } catch {} }, 5000);
-          return;
-        } catch (e) {
-          console.error('cached vv send error:', e);
         }
+
+        return reply(`❌ *VV Debug Error*:\n\`${forwardErr?.message || forwardErr}\``);
       }
-
-      // Tier 3: downloadMediaMessage fallback with stored Redis message
-      let targetMsg = quoted;
-      if (qId && db) {
-        try {
-          const raw = await db(['GET', `msg:${qId}`]);
-          if (raw) {
-            targetMsg = JSON.parse(raw, bufferReviver);
-          }
-        } catch {}
-      }
-
-      let tmpFile = null;
-      try {
-        const rawMsg = targetMsg.message || targetMsg;
-        let unwrapped = rawMsg.ephemeralMessage?.message || rawMsg.viewOnceMessage?.message || rawMsg.viewOnceMessageV2?.message || rawMsg.viewOnceMessageV2Extension?.message || rawMsg;
-        let inner = unwrapped.viewOnceMessage?.message || unwrapped.viewOnceMessageV2?.message || unwrapped.viewOnceMessageV2Extension?.message || unwrapped;
-
-        const msgObj = {
-          key: targetMsg.key || quoted.key || m.key,
-          message: rawMsg
-        };
-
-        const buffer = await downloadMediaMessage(
-          msgObj,
-          'buffer',
-          {},
-          { logger: sock.logger, reuploadRequest: sock.updateMediaMessage }
-        );
-
-        if (buffer && Buffer.isBuffer(buffer)) {
-          const key = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => inner[k] || rawMsg[k]);
-          const media = inner[key] || rawMsg[key];
-          const type = key ? key.replace('Message', '') : 'image';
-          const ext = type === 'image' ? 'jpg' : type === 'video' ? 'mp4' : 'ogg';
-
-          tmpFile = path.join(os.tmpdir(), `vv_${crypto.randomBytes(8).toString('hex')}.${ext}`);
-          fs.writeFileSync(tmpFile, buffer);
-
-          await sock.sendMessage(m.key.remoteJid, {
-            [type]: { url: tmpFile },
-            caption: media?.caption || ''
-          }, { quoted: m });
-          return;
-        }
-      } catch (err) {
-        console.log('Tier 3 downloadMediaMessage error:', err?.message);
-      } finally {
-        if (tmpFile) {
-          setTimeout(() => { try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch {} }, 5000);
-        }
-      }
-
-      return reply('❌ *VV Error*: Could not retrieve this view-once message. Make sure you replied directly to a valid view-once message.');
     }
   },
   viewonce: {
