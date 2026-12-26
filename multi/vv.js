@@ -67,7 +67,12 @@ module.exports = {
       let lastError = '';
       let tmpFile = null;
       try {
-        const rawMsg = fullQuoted.message || fullQuoted;
+        let rawMsg = fullQuoted.message || fullQuoted;
+        if (rawMsg.ephemeralMessage?.message) rawMsg = rawMsg.ephemeralMessage.message;
+        if (rawMsg.viewOnceMessage?.message) rawMsg = rawMsg.viewOnceMessage.message;
+        if (rawMsg.viewOnceMessageV2?.message) rawMsg = rawMsg.viewOnceMessageV2.message;
+        if (rawMsg.viewOnceMessageV2Extension?.message) rawMsg = rawMsg.viewOnceMessageV2Extension.message;
+
         const msgObj = {
           key: fullQuoted.key || quoted.key || m.key,
           message: rawMsg
@@ -81,10 +86,8 @@ module.exports = {
         );
 
         if (buffer && Buffer.isBuffer(buffer)) {
-          let unwrapped = rawMsg.ephemeralMessage?.message || rawMsg.viewOnceMessage?.message || rawMsg.viewOnceMessageV2?.message || rawMsg.viewOnceMessageV2Extension?.message || rawMsg;
-          let inner = unwrapped.viewOnceMessage?.message || unwrapped.viewOnceMessageV2?.message || unwrapped.viewOnceMessageV2Extension?.message || unwrapped;
-          const key = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => inner[k] || rawMsg[k]);
-          const media = inner[key] || rawMsg[key];
+          const key = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => rawMsg[k]);
+          const media = rawMsg[key];
           const type = key ? key.replace('Message', '') : 'image';
           const ext = type === 'image' ? 'jpg' : type === 'video' ? 'mp4' : 'ogg';
 
