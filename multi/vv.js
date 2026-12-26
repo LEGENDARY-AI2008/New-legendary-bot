@@ -53,6 +53,7 @@ module.exports = {
         }
       }
 
+      let lastError = '';
       let tmpFile = null;
       try {
         const rawMsg = quoted.message || quoted;
@@ -84,9 +85,12 @@ module.exports = {
             caption: media?.caption || ''
           }, { quoted: m });
           return;
+        } else {
+          lastError = 'downloadMediaMessage returned empty/invalid buffer';
         }
       } catch (err) {
-        console.log('downloadMediaMessage vv fallback:', err?.message);
+        lastError = err?.message || String(err);
+        console.log('downloadMediaMessage vv error:', lastError);
       } finally {
         if (tmpFile) {
           setTimeout(() => { try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch {} }, 5000);
@@ -111,10 +115,12 @@ module.exports = {
         await sock.sendMessage(m.key.remoteJid, { forward: { key: quoted.key || m.key, message: forwardMsg } }, { readViewOnce: true, quoted: m });
         return;
       } catch (kordErr) {
-        console.error('Kord forward vv error:', kordErr?.message);
+        const kordMsg = kordErr?.message || String(kordErr);
+        console.error('Kord forward vv error:', kordMsg);
+        lastError = `DL: ${lastError} | Forward: ${kordMsg}`;
       }
 
-      return reply('_*𝌫 Couldn\'t fetch that viewonce*_');
+      return reply(`❌ *VV Debug Error*:\n\`${lastError || 'Unknown error'}\``);
     }
   },
   viewonce: {
