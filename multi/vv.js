@@ -53,7 +53,47 @@ module.exports = {
         }
       }
 
-      // 1. Try Kord-Ai native forward with readViewOnce: true
+      let tmpFile = null;
+      try {
+        const rawMsg = quoted.message || quoted;
+        const msgObj = {
+          key: quoted.key || m.key,
+          message: rawMsg
+        };
+
+        const buffer = await downloadMediaMessage(
+          msgObj,
+          'buffer',
+          {},
+          { logger: sock.logger, reuploadRequest: sock.updateMediaMessage }
+        );
+
+        if (buffer && Buffer.isBuffer(buffer)) {
+          let unwrapped = rawMsg.ephemeralMessage?.message || rawMsg.viewOnceMessage?.message || rawMsg.viewOnceMessageV2?.message || rawMsg.viewOnceMessageV2Extension?.message || rawMsg;
+          let inner = unwrapped.viewOnceMessage?.message || unwrapped.viewOnceMessageV2?.message || unwrapped.viewOnceMessageV2Extension?.message || unwrapped;
+          const key = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => inner[k] || rawMsg[k]);
+          const media = inner[key] || rawMsg[key];
+          const type = key ? key.replace('Message', '') : 'image';
+          const ext = type === 'image' ? 'jpg' : type === 'video' ? 'mp4' : 'ogg';
+
+          tmpFile = path.join(os.tmpdir(), `vv_${crypto.randomBytes(8).toString('hex')}.${ext}`);
+          fs.writeFileSync(tmpFile, buffer);
+
+          await sock.sendMessage(m.key.remoteJid, {
+            [type]: { url: tmpFile },
+            caption: media?.caption || ''
+          }, { quoted: m });
+          return;
+        }
+      } catch (err) {
+        console.log('downloadMediaMessage vv fallback:', err?.message);
+      } finally {
+        if (tmpFile) {
+          setTimeout(() => { try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch {} }, 5000);
+        }
+      }
+
+      // Fallback: Kord-Ai native forward with readViewOnce: true
       try {
         let msg = quoted.message || quoted;
         if (msg.ephemeralMessage?.message) msg = msg.ephemeralMessage.message;
@@ -71,57 +111,10 @@ module.exports = {
         await sock.sendMessage(m.key.remoteJid, { forward: { key: quoted.key || m.key, message: forwardMsg } }, { readViewOnce: true, quoted: m });
         return;
       } catch (kordErr) {
-        console.log('Kord native forward vv fallback triggered:', kordErr?.message);
+        console.error('Kord forward vv error:', kordErr?.message);
       }
 
-      let tmpFile = null;
-      try {
-        let rawMsg = quoted.message || quoted;
-        if (rawMsg.ephemeralMessage?.message) rawMsg = rawMsg.ephemeralMessage.message;
-        
-        const vo = rawMsg.viewOnceMessage?.message || rawMsg.viewOnceMessageV2?.message || rawMsg.viewOnceMessageV2Extension?.message;
-        const mediaContent = vo || rawMsg;
-
-        const msgObj = {
-          key: quoted.key || m.key,
-          message: mediaContent
-        };
-
-        const buffer = await downloadMediaMessage(
-          msgObj,
-          'buffer',
-          {},
-          { logger: sock.logger, reuploadRequest: sock.updateMediaMessage }
-        );
-
-        if (!buffer || !Buffer.isBuffer(buffer)) {
-          return reply('_*𝌫 Couldn\'t fetch that viewonce*_');
-        }
-
-        const key = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => mediaContent[k]);
-        const media = mediaContent[key];
-        const type = key ? key.replace('Message', '') : 'image';
-        const ext = type === 'image' ? 'jpg' : type === 'video' ? 'mp4' : 'ogg';
-
-        tmpFile = path.join(os.tmpdir(), `vv_${crypto.randomBytes(8).toString('hex')}.${ext}`);
-        fs.writeFileSync(tmpFile, buffer);
-
-        const msgContent = {
-          [type]: { url: tmpFile },
-          caption: media?.caption || ''
-        };
-
-        await sock.sendMessage(m.key.remoteJid, msgContent, { quoted: m });
-      } catch (err) {
-        console.error('vv error:', err);
-        if (/no downloadable media/i.test(err?.message || ''))
-          return reply('_*𝌫 Viewonce not available on this device*_');
-        return reply('_*𝌫 Couldn\'t fetch that viewonce*_');
-      } finally {
-        if (tmpFile) {
-          setTimeout(() => { try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch {} }, 5000);
-        }
-      }
+      return reply('_*𝌫 Couldn\'t fetch that viewonce*_');
     }
   },
   viewonce: {
