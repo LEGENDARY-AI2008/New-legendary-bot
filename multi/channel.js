@@ -145,7 +145,7 @@ module.exports = {
       if (!url) return reply('❌ Provide or reply to a valid URL: .ss https://example.com');
       try {
         const res = await fetch(`https://api-rebix.zone.id/api/ssweb?url=${encodeURIComponent(url)}&device=desktop`);
-        const buffer = await res.buffer();
+        const buffer = Buffer.from(await res.arrayBuffer());
         await sock.sendMessage(m.key.remoteJid, { image: buffer, caption: '📸 *Website Screenshot (Desktop)*\n> ' + url }, { quoted: m });
       } catch (err) {
         await reply(`❌ Screenshot error: ${err.message}`);
@@ -160,7 +160,7 @@ module.exports = {
       if (!url) return reply('❌ Provide or reply to a valid URL: .sstab https://example.com');
       try {
         const res = await fetch(`https://api-rebix.zone.id/api/ssweb?url=${encodeURIComponent(url)}&device=tablet`);
-        const buffer = await res.buffer();
+        const buffer = Buffer.from(await res.arrayBuffer());
         await sock.sendMessage(m.key.remoteJid, { image: buffer, caption: '📸 *Website Screenshot (Tablet)*\n> ' + url }, { quoted: m });
       } catch (err) {
         await reply(`❌ Screenshot error: ${err.message}`);
@@ -175,7 +175,7 @@ module.exports = {
       if (!url) return reply('❌ Provide or reply to a valid URL: .ssphone https://example.com');
       try {
         const res = await fetch(`https://api-rebix.zone.id/api/ssweb?url=${encodeURIComponent(url)}&device=phone`);
-        const buffer = await res.buffer();
+        const buffer = Buffer.from(await res.arrayBuffer());
         await sock.sendMessage(m.key.remoteJid, { image: buffer, caption: '📸 *Website Screenshot (Phone)*\n> ' + url }, { quoted: m });
       } catch (err) {
         await reply(`❌ Screenshot error: ${err.message}`);
@@ -190,7 +190,7 @@ module.exports = {
       if (!url) return reply('❌ Provide or reply to a valid URL: .ssfull https://example.com');
       try {
         const res = await fetch(`https://api-rebix.zone.id/api/ssweb?url=${encodeURIComponent(url)}&device=full`);
-        const buffer = await res.buffer();
+        const buffer = Buffer.from(await res.arrayBuffer());
         await sock.sendMessage(m.key.remoteJid, { image: buffer, caption: '📸 *Website Screenshot (Full Page)*\n> ' + url }, { quoted: m });
       } catch (err) {
         await reply(`❌ Screenshot error: ${err.message}`);
