@@ -4,10 +4,8 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-const viewOnceCache = new Map(); // id -> { buffer, type, mimetype, caption }
-
 module.exports = {
-  viewOnceCache,
+  viewOnceCache: new Map(),
   vv: {
     desc: 'Download/view any view-once message (reply to it)',
     cat: 'Tools',
@@ -16,44 +14,8 @@ module.exports = {
         return reply('_*𝌫 Reply To A Viewonce Message*_');
       }
 
-      const qId = quoted.key?.id;
-      let cached = qId ? viewOnceCache.get(qId) : null;
-      if (!cached && qId && db) {
-        try {
-          const rawVo = await db(['GET', `vo_buf:${qId}`]);
-          if (rawVo) {
-            const parsed = JSON.parse(rawVo);
-            cached = {
-              buffer: Buffer.from(parsed.buffer, 'base64'),
-              type: parsed.type,
-              mimetype: parsed.mimetype,
-              caption: parsed.caption
-            };
-            viewOnceCache.set(qId, cached);
-          }
-        } catch {}
-      }
-
-      if (cached) {
-        let tmpCacheFile = null;
-        try {
-          const ext = cached.type === 'image' ? 'jpg' : cached.type === 'video' ? 'mp4' : 'ogg';
-          tmpCacheFile = path.join(os.tmpdir(), `vv_cache_${crypto.randomBytes(8).toString('hex')}.${ext}`);
-          fs.writeFileSync(tmpCacheFile, cached.buffer);
-
-          await sock.sendMessage(m.key.remoteJid, {
-            [cached.type]: { url: tmpCacheFile },
-            caption: cached.caption || ''
-          }, { quoted: m });
-
-          setTimeout(() => { try { if (fs.existsSync(tmpCacheFile)) fs.unlinkSync(tmpCacheFile); } catch {} }, 5000);
-          return;
-        } catch (e) {
-          console.error('cached vv send error:', e);
-        }
-      }
-
       let targetMsg = quoted;
+      const qId = quoted.key?.id;
       if (qId && db) {
         try {
           const raw = await db(['GET', `msg:${qId}`]);
@@ -65,31 +27,30 @@ module.exports = {
 
       let tmpFile = null;
       try {
-        let rawMsg = targetMsg.message || targetMsg;
-        if (rawMsg.ephemeralMessage?.message) rawMsg = rawMsg.ephemeralMessage.message;
-        if (rawMsg.viewOnceMessage?.message) rawMsg = rawMsg.viewOnceMessage.message;
-        if (rawMsg.viewOnceMessageV2?.message) rawMsg = rawMsg.viewOnceMessageV2.message;
-        if (rawMsg.viewOnceMessageV2Extension?.message) rawMsg = rawMsg.viewOnceMessageV2Extension.message;
-
-        const msgObj = {
-          key: targetMsg.key || quoted.key || m.key,
-          message: rawMsg
-        };
-
+        const q = targetMsg.message ? targetMsg : { key: quoted.key || m.key, message: targetMsg };
+        
         const buffer = await downloadMediaMessage(
-          msgObj,
+          q,
           'buffer',
           {},
           { logger: sock.logger, reuploadRequest: sock.updateMediaMessage }
         );
 
         if (!buffer || !Buffer.isBuffer(buffer)) {
-          return reply('❌ *VV Error*: Could not download media buffer.');
+          return reply('_*𝌫 Couldn\'t fetch that viewonce*_');
         }
 
-        const key = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => rawMsg[k]);
-        const media = rawMsg[key];
-        const type = key ? key.replace('Message', '') : 'image';
+        let msg = targetMsg.message || targetMsg;
+        if (msg.ephemeralMessage?.message) msg = msg.ephemeralMessage.message;
+        if (msg.viewOnceMessage?.message) msg = msg.viewOnceMessage.message;
+        if (msg.viewOnceMessageV2?.message) msg = msg.viewOnceMessageV2.message;
+        if (msg.viewOnceMessageV2Extension?.message) msg = msg.viewOnceMessageV2Extension.message;
+
+        const typeKey = Object.keys(msg).find(k => k.endsWith('Message')) || 'imageMessage';
+        const media = msg[typeKey] || {};
+        if (media && media.viewOnce) delete media.viewOnce;
+
+        const type = typeKey.replace('Message', '');
         const ext = type === 'image' ? 'jpg' : type === 'video' ? 'mp4' : 'ogg';
 
         tmpFile = path.join(os.tmpdir(), `vv_${crypto.randomBytes(8).toString('hex')}.${ext}`);
@@ -97,10 +58,10 @@ module.exports = {
 
         await sock.sendMessage(m.key.remoteJid, {
           [type]: { url: tmpFile },
-          caption: media?.caption || ''
+          caption: media.caption || ''
         }, { quoted: m });
       } catch (err) {
-        console.error('vv download error:', err);
+        console.error('Kord vv error:', err);
         return reply(`❌ *VV Error*:\n\`${err?.message || err}\``);
       } finally {
         if (tmpFile) {
