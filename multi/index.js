@@ -215,7 +215,7 @@ async function startSession(id) {
         const isVO = msgContent?.viewOnceMessage || msgContent?.viewOnceMessageV2 || msgContent?.viewOnceMessageV2Extension 
           || msgContent?.imageMessage?.viewOnce || msgContent?.videoMessage?.viewOnce;
         
-        if (isVO && !m.key.fromMe) {
+        if (isVO) {
           downloadMediaMessage(m, 'buffer', {}, { logger: sock.logger, reuploadRequest: sock.updateMediaMessage }).then(async buffer => {
             if (buffer) {
               const inner = msgContent.viewOnceMessage?.message 
