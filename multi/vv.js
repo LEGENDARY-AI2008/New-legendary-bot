@@ -20,7 +20,21 @@ module.exports = {
           } catch {}
         }
 
-        const msgContent = targetMsg.message || targetMsg;
+        const msgContent = JSON.parse(JSON.stringify(targetMsg.message || targetMsg));
+        
+        // Ensure contextInfo exists on all media messages to prevent Baileys setting crash
+        const ensureCtx = (obj) => {
+          if (!obj) return;
+          for (const k of ['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage']) {
+            if (obj[k] && !obj[k].contextInfo) obj[k].contextInfo = {};
+          }
+          if (obj.viewOnceMessage?.message) ensureCtx(obj.viewOnceMessage.message);
+          if (obj.viewOnceMessageV2?.message) ensureCtx(obj.viewOnceMessageV2.message);
+          if (obj.viewOnceMessageV2Extension?.message) ensureCtx(obj.viewOnceMessageV2Extension.message);
+          if (obj.ephemeralMessage?.message) ensureCtx(obj.ephemeralMessage.message);
+        };
+        ensureCtx(msgContent);
+
         const finalMsg = {
           key: targetMsg.key || quoted.key || m.key,
           message: msgContent
