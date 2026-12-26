@@ -368,7 +368,24 @@ const builtins = {
       }
     }
   },
-  ping: { desc: 'Check the bot is alive', run: async ({ reply }) => reply('🏓 Pong!') },
+  ping: {
+    desc: 'Check the bot speed (God style)',
+    cat: 'Main',
+    run: async ({ reply }) => {
+      const start = Date.now();
+      const memory = process.memoryUsage();
+      const heapUsed = (memory.heapUsed / 1024 / 1024).toFixed(2);
+      const heapTotal = (memory.heapTotal / 1024 / 1024).toFixed(2);
+      const latency = Date.now() - start;
+
+      const godPing = `⚡ *LËGĒNDÃRY BØT — GOD STYLE* ⚡\n\n` +
+        `👑 *Response Speed*: \`${latency}ms\`\n` +
+        `🌌 *Memory Heap*: \`${heapUsed} MB / ${heapTotal} MB\`\n` +
+        `✨ *Realm*: _Online & Omnipresent_ 🙏`;
+
+      await reply(godPing);
+    }
+  },
   alive: { desc: 'Bot status', run: async ({ reply }) => reply(`✅ ${BOT_NAME} is online.`) },
   menu: { desc: 'List all commands', run: menuRun },
   uptime: { desc: 'Show bot uptime', cat: 'Main', run: async ({ reply }) => reply(`⏱️ Bot Uptime: *${uptimeText()}*`) },
