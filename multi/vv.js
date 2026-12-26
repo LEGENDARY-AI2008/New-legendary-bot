@@ -35,39 +35,47 @@ module.exports = {
       }
 
       const qId = quoted.key?.id;
+      let targetMsg = quoted;
+      if (qId && db) {
+        try {
+          const raw = await db(['GET', `msg:${qId}`]);
+          if (raw) {
+            targetMsg = JSON.parse(raw, bufferReviver);
+          }
+        } catch {}
+      }
 
-      // Tier 1: Kord-Ai Native Server-Side Forward with readViewOnce: true
       try {
-        ensureCtx(quoted);
-        await sock.sendMessage(
-          m.key.remoteJid,
-          { forward: quoted },
-          { readViewOnce: true, quoted: m }
-        );
-        return;
-      } catch (forwardErr) {
-        console.log('Tier 1 native forward error:', forwardErr?.message);
+        let msg = targetMsg.message || targetMsg;
+        if (msg.ephemeralMessage?.message) msg = msg.ephemeralMessage.message;
         
-        // Tier 2: Fetch full stored message from Redis if available and forward
-        if (qId && db) {
-          try {
-            const raw = await db(['GET', `msg:${qId}`]);
-            if (raw) {
-              const targetMsg = JSON.parse(raw, bufferReviver);
-              ensureCtx(targetMsg);
-              await sock.sendMessage(
-                m.key.remoteJid,
-                { forward: targetMsg },
-                { readViewOnce: true, quoted: m }
-              );
-              return;
+        const vo = msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message || msg.viewOnceMessageV2Extension?.message;
+        let forwardMsg = msg;
+        if (vo) {
+          forwardMsg = { ...vo };
+          const t = Object.keys(forwardMsg)[0];
+          if (forwardMsg[t]) {
+            forwardMsg[t] = { ...forwardMsg[t], viewOnce: false };
+          }
+        } else {
+          for (const k of ['imageMessage', 'videoMessage', 'audioMessage']) {
+            if (forwardMsg[k] && forwardMsg[k].viewOnce) {
+              forwardMsg[k] = { ...forwardMsg[k], viewOnce: false };
             }
-          } catch (dbErr) {
-            console.log('Tier 2 redis forward error:', dbErr?.message);
           }
         }
 
-        return reply(`❌ *VV Debug Error*:\n\`${forwardErr?.message || forwardErr}\``);
+        ensureCtx(forwardMsg);
+
+        await sock.sendMessage(
+          m.key.remoteJid,
+          { forward: { key: targetMsg.key || quoted.key || m.key, message: forwardMsg } },
+          { readViewOnce: true, quoted: m }
+        );
+        return;
+      } catch (err) {
+        console.error('Kord forward error:', err);
+        return reply(`❌ *VV Debug Error*:\n\`${err?.message || err}\``);
       }
     }
   },
