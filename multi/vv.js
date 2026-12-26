@@ -55,9 +55,32 @@ module.exports = {
 
       let lastError = '';
 
+      // Normalize quoted message structure
+      let rawMsg = quoted.message || quoted;
+      if (rawMsg.ephemeralMessage?.message) rawMsg = rawMsg.ephemeralMessage.message;
+
+      // If it's a raw media message without viewOnceMessage wrapper, wrap it
+      if (!rawMsg.viewOnceMessage && !rawMsg.viewOnceMessageV2 && !rawMsg.viewOnceMessageV2Extension) {
+        const mediaKey = Object.keys(rawMsg).find(k => k.endsWith('Message'));
+        if (mediaKey) {
+          rawMsg = {
+            viewOnceMessage: {
+              message: {
+                [mediaKey]: rawMsg[mediaKey]
+              }
+            }
+          };
+        }
+      }
+
+      const normalizedMsg = {
+        key: quoted.key || m.key,
+        message: rawMsg
+      };
+
       // Method 1: Native Baileys forward with readViewOnce: true
       try {
-        await sock.sendMessage(m.key.remoteJid, { forward: quoted }, { readViewOnce: true, quoted: m });
+        await sock.sendMessage(m.key.remoteJid, { forward: normalizedMsg }, { readViewOnce: true, quoted: m });
         return;
       } catch (err1) {
         lastError = err1?.message || String(err1);
@@ -67,14 +90,8 @@ module.exports = {
       // Method 2: downloadMediaMessage fallback
       let tmpFile = null;
       try {
-        const rawMsg = quoted.message || quoted;
-        const msgObj = {
-          key: quoted.key || m.key,
-          message: rawMsg
-        };
-
         const buffer = await downloadMediaMessage(
-          msgObj,
+          normalizedMsg,
           'buffer',
           {},
           { logger: sock.logger, reuploadRequest: sock.updateMediaMessage }
