@@ -54,6 +54,17 @@ module.exports = {
       }
 
       let lastError = '';
+
+      // Method 1: Native Baileys forward with readViewOnce: true
+      try {
+        await sock.sendMessage(m.key.remoteJid, { forward: quoted }, { readViewOnce: true, quoted: m });
+        return;
+      } catch (err1) {
+        lastError = err1?.message || String(err1);
+        console.log('Native forward vv error:', lastError);
+      }
+
+      // Method 2: downloadMediaMessage fallback
       let tmpFile = null;
       try {
         const rawMsg = quoted.message || quoted;
@@ -86,38 +97,16 @@ module.exports = {
           }, { quoted: m });
           return;
         } else {
-          lastError = 'downloadMediaMessage returned empty/invalid buffer';
+          lastError += ` | DL: buffer invalid`;
         }
-      } catch (err) {
-        lastError = err?.message || String(err);
-        console.log('downloadMediaMessage vv error:', lastError);
+      } catch (err2) {
+        const dlMsg = err2?.message || String(err2);
+        lastError += ` | DL: ${dlMsg}`;
+        console.log('downloadMediaMessage vv error:', dlMsg);
       } finally {
         if (tmpFile) {
           setTimeout(() => { try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch {} }, 5000);
         }
-      }
-
-      // Fallback: Kord-Ai native forward with readViewOnce: true
-      try {
-        let msg = quoted.message || quoted;
-        if (msg.ephemeralMessage?.message) msg = msg.ephemeralMessage.message;
-        const vo = msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message || msg.viewOnceMessageV2Extension?.message;
-
-        let forwardMsg = msg;
-        if (vo) {
-          forwardMsg = { ...vo };
-          const t = Object.keys(forwardMsg)[0];
-          if (forwardMsg[t]) {
-            forwardMsg[t] = { ...forwardMsg[t], viewOnce: false };
-          }
-        }
-
-        await sock.sendMessage(m.key.remoteJid, { forward: { key: quoted.key || m.key, message: forwardMsg } }, { readViewOnce: true, quoted: m });
-        return;
-      } catch (kordErr) {
-        const kordMsg = kordErr?.message || String(kordErr);
-        console.error('Kord forward vv error:', kordMsg);
-        lastError = `DL: ${lastError} | Forward: ${kordMsg}`;
       }
 
       return reply(`❌ *VV Debug Error*:\n\`${lastError || 'Unknown error'}\``);
