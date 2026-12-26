@@ -126,6 +126,7 @@ async function wipePerson(id) {
 // ---------- running connections ----------
 const running = new Map(); // id -> { sock }
 const saveTimers = new Map();
+const saveQueue = new Map(); // id -> Promise chain
 const sentIds = new Set(); // ids of messages the bot sent, so it never answers itself
 const msgStore = new Map(); // id -> full original message object
 
@@ -170,9 +171,17 @@ async function startSession(id) {
   });
   running.set(id, { sock });
 
-  sock.ev.on('creds.update', async () => {
-    await saveCreds();
-    scheduleSave(id, dir);
+  sock.ev.on('creds.update', () => {
+    const prev = saveQueue.get(id) || Promise.resolve();
+    const next = prev.then(async () => {
+      try {
+        await saveCreds();
+        scheduleSave(id, dir);
+      } catch (e) {
+        log(`[${id}] creds save error: ${e.message}`);
+      }
+    });
+    saveQueue.set(id, next);
   });
 
   sock.ev.on('connection.update', async (update) => {
