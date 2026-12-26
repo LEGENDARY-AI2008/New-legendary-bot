@@ -13,6 +13,17 @@ function bufferReviver(key, value) {
   return value;
 }
 
+function ensureCtx(obj) {
+  if (!obj || typeof obj !== 'object') return;
+  for (const k of ['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage']) {
+    if (obj[k] && !obj[k].contextInfo) obj[k].contextInfo = {};
+  }
+  if (obj.viewOnceMessage?.message) ensureCtx(obj.viewOnceMessage.message);
+  if (obj.viewOnceMessageV2?.message) ensureCtx(obj.viewOnceMessageV2.message);
+  if (obj.viewOnceMessageV2Extension?.message) ensureCtx(obj.viewOnceMessageV2Extension.message);
+  if (obj.ephemeralMessage?.message) ensureCtx(obj.ephemeralMessage.message);
+}
+
 module.exports = {
   viewOnceCache,
   vv: {
@@ -29,7 +40,7 @@ module.exports = {
         try {
           const rawVo = await db(['GET', `vo_buf:${qId}`]);
           if (rawVo) {
-            const parsed = JSON.parse(rawVo);
+            const parsed = JSON.parse(rawVo, bufferReviver);
             cached = {
               buffer: Buffer.from(parsed.buffer, 'base64'),
               type: parsed.type,
@@ -70,6 +81,7 @@ module.exports = {
         } catch {}
       }
 
+      // Tier 1: downloadMediaMessage
       let tmpFile = null;
       try {
         const rawMsg = targetMsg.message || targetMsg;
@@ -104,14 +116,24 @@ module.exports = {
           return;
         }
       } catch (err) {
-        console.log('vv download error:', err?.message);
+        console.log('Tier 1 downloadMediaMessage error:', err?.message);
       } finally {
         if (tmpFile) {
           setTimeout(() => { try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch {} }, 5000);
         }
       }
 
-      return reply('❌ *VV Error*: Cannot retrieve this view-once message. (WhatsApp withholds media decryption keys for quoted message replies that were not intercepted live by the bot).');
+      // Tier 2: Native forward with ensureCtx safety
+      try {
+        const fMsg = JSON.parse(JSON.stringify(targetMsg));
+        ensureCtx(fMsg.message || fMsg);
+        await sock.sendMessage(m.key.remoteJid, { forward: fMsg }, { readViewOnce: true, quoted: m });
+        return;
+      } catch (err2) {
+        console.log('Tier 2 native forward error:', err2?.message);
+      }
+
+      return reply('❌ *VV Error*: Could not retrieve this view-once message. Make sure you replied directly to a valid view-once message.');
     }
   },
   viewonce: {
