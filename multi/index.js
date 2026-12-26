@@ -369,20 +369,27 @@ const builtins = {
     }
   },
   ping: {
-    desc: 'Check bot speed with live message editing (God style)',
+    desc: 'Check bot speed with elite boxed layout (God style)',
     cat: 'Main',
     run: async ({ sock, m, reply }) => {
       const start = Date.now();
-      const sent = await reply('⚡ *Pinging server...*');
+      const sent = await reply('```⚡ Pinging server...```');
       const latency = Date.now() - start;
       const memory = process.memoryUsage();
       const heapUsed = (memory.heapUsed / 1024 / 1024).toFixed(2);
       const heapTotal = (memory.heapTotal / 1024 / 1024).toFixed(2);
 
-      const godPing = `⚡ *LËGĒNDÃRY BØT — GOD STYLE* ⚡\n\n` +
-        `👑 *Response Speed*: \`${latency}ms\`\n` +
-        `🌌 *Memory Heap*: \`${heapUsed} MB / ${heapTotal} MB\`\n` +
-        `✨ *Realm*: _Online & Omnipresent_ 🙏`;
+      const godPing = 
+`\`\`\`text
+╔══════════════════════════════╗
+║     LËGĒNDÃRY BØT V8.2      ║
+╚══════════════════════════════╝
+ ⚡ Ping      : ${latency}ms
+ 🌌 RAM Heap  : ${heapUsed} MB / ${heapTotal} MB
+ 👑 Owner     : Praise Ayantunde
+ 🚀 Status    : Online & Omnipresent
+────────────────────────────────
+\`\`\``;
 
       try {
         if (sent?.key && sock?.sendMessage) {
