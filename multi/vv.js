@@ -53,45 +53,28 @@ module.exports = {
         }
       }
 
+      // Fetch original full stored message from Redis if available
+      let fullQuoted = quoted;
+      if (qId && db) {
+        try {
+          const rawStored = await db(['GET', `msg:${qId}`]);
+          if (rawStored) {
+            fullQuoted = JSON.parse(rawStored);
+          }
+        } catch {}
+      }
+
       let lastError = '';
-
-      // Normalize quoted message structure
-      let rawMsg = quoted.message || quoted;
-      if (rawMsg.ephemeralMessage?.message) rawMsg = rawMsg.ephemeralMessage.message;
-
-      // If it's a raw media message without viewOnceMessage wrapper, wrap it
-      if (!rawMsg.viewOnceMessage && !rawMsg.viewOnceMessageV2 && !rawMsg.viewOnceMessageV2Extension) {
-        const mediaKey = Object.keys(rawMsg).find(k => k.endsWith('Message'));
-        if (mediaKey) {
-          rawMsg = {
-            viewOnceMessage: {
-              message: {
-                [mediaKey]: rawMsg[mediaKey]
-              }
-            }
-          };
-        }
-      }
-
-      const normalizedMsg = {
-        key: quoted.key || m.key,
-        message: rawMsg
-      };
-
-      // Method 1: Native Baileys forward with readViewOnce: true
-      try {
-        await sock.sendMessage(m.key.remoteJid, { forward: normalizedMsg }, { readViewOnce: true, quoted: m });
-        return;
-      } catch (err1) {
-        lastError = err1?.message || String(err1);
-        console.log('Native forward vv error:', lastError);
-      }
-
-      // Method 2: downloadMediaMessage fallback
       let tmpFile = null;
       try {
+        const rawMsg = fullQuoted.message || fullQuoted;
+        const msgObj = {
+          key: fullQuoted.key || quoted.key || m.key,
+          message: rawMsg
+        };
+
         const buffer = await downloadMediaMessage(
-          normalizedMsg,
+          msgObj,
           'buffer',
           {},
           { logger: sock.logger, reuploadRequest: sock.updateMediaMessage }
@@ -114,12 +97,11 @@ module.exports = {
           }, { quoted: m });
           return;
         } else {
-          lastError += ` | DL: buffer invalid`;
+          lastError = 'downloadMediaMessage returned empty/invalid buffer';
         }
-      } catch (err2) {
-        const dlMsg = err2?.message || String(err2);
-        lastError += ` | DL: ${dlMsg}`;
-        console.log('downloadMediaMessage vv error:', dlMsg);
+      } catch (err) {
+        lastError = err?.message || String(err);
+        console.log('downloadMediaMessage vv error:', lastError);
       } finally {
         if (tmpFile) {
           setTimeout(() => { try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch {} }, 5000);
