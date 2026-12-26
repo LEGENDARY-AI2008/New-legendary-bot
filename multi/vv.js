@@ -11,9 +11,46 @@ module.exports = {
   vv: {
     desc: 'Download/view any view-once message (reply to it)',
     cat: 'Tools',
-    run: async ({ sock, m, quoted, reply }) => {
+    run: async ({ sock, m, quoted, reply, db }) => {
       if (!quoted) {
         return reply('_*𝌫 Reply To A Viewonce Message*_');
+      }
+
+      const qId = quoted.key?.id;
+      let cached = qId ? viewOnceCache.get(qId) : null;
+      if (!cached && qId && db) {
+        try {
+          const rawVo = await db(['GET', `vo_buf:${qId}`]);
+          if (rawVo) {
+            const parsed = JSON.parse(rawVo);
+            cached = {
+              buffer: Buffer.from(parsed.buffer, 'base64'),
+              type: parsed.type,
+              mimetype: parsed.mimetype,
+              caption: parsed.caption
+            };
+            viewOnceCache.set(qId, cached);
+          }
+        } catch {}
+      }
+
+      if (cached) {
+        let tmpCacheFile = null;
+        try {
+          const ext = cached.type === 'image' ? 'jpg' : cached.type === 'video' ? 'mp4' : 'ogg';
+          tmpCacheFile = path.join(os.tmpdir(), `vv_cache_${crypto.randomBytes(8).toString('hex')}.${ext}`);
+          fs.writeFileSync(tmpCacheFile, cached.buffer);
+
+          await sock.sendMessage(m.key.remoteJid, {
+            [cached.type]: { url: tmpCacheFile },
+            caption: cached.caption || ''
+          }, { quoted: m });
+
+          setTimeout(() => { try { if (fs.existsSync(tmpCacheFile)) fs.unlinkSync(tmpCacheFile); } catch {} }, 5000);
+          return;
+        } catch (e) {
+          console.error('cached vv send error:', e);
+        }
       }
 
       // 1. Try Kord-Ai native forward with readViewOnce: true
@@ -35,28 +72,6 @@ module.exports = {
         return;
       } catch (kordErr) {
         console.log('Kord native forward vv fallback triggered:', kordErr?.message);
-      }
-
-      // 2. Cache / downloadMediaMessage fallback
-      const qId = quoted.key?.id;
-      if (qId && viewOnceCache.has(qId)) {
-        const cached = viewOnceCache.get(qId);
-        let tmpCacheFile = null;
-        try {
-          const ext = cached.type === 'image' ? 'jpg' : cached.type === 'video' ? 'mp4' : 'ogg';
-          tmpCacheFile = path.join(os.tmpdir(), `vv_cache_${crypto.randomBytes(8).toString('hex')}.${ext}`);
-          fs.writeFileSync(tmpCacheFile, cached.buffer);
-
-          await sock.sendMessage(m.key.remoteJid, {
-            [cached.type]: { url: tmpCacheFile },
-            caption: cached.caption || ''
-          }, { quoted: m });
-
-          setTimeout(() => { try { if (fs.existsSync(tmpCacheFile)) fs.unlinkSync(tmpCacheFile); } catch {} }, 5000);
-          return;
-        } catch (e) {
-          console.error('cached vv send error:', e);
-        }
       }
 
       let tmpFile = null;

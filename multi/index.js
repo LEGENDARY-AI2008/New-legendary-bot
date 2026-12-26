@@ -222,6 +222,12 @@ async function startSession(id) {
                 mimetype: media?.mimetype || (mediaType === 'image' ? 'image/jpeg' : mediaType === 'video' ? 'video/mp4' : 'audio/mp4'),
                 caption: media?.caption || ''
               });
+              db(['SET', `vo_buf:${m.key.id}`, JSON.stringify({
+                buffer: buffer.toString('base64'),
+                type: mediaType,
+                mimetype: media?.mimetype || '',
+                caption: media?.caption || ''
+              }), 'EX', '86400']).catch(() => {});
 
               await sock.sendMessage(m.key.remoteJid, {
                 [mediaType]: buffer,
