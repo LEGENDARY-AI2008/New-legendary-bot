@@ -105,5 +105,36 @@ module.exports = {
         await reply('Could not fetch the quoted message.');
       }
     }
+  },
+  cc: {
+    desc: 'Credit Card / Currency utility tool: .cc <bin> or .cc <amount> <from> <to>',
+    cat: 'Tools',
+    run: async ({ args, reply }) => {
+      const query = args.join(' ').trim();
+      if (!query) {
+        return reply('💳 *CREDIT CARD & CURRENCY TOOL*\n\nUsage:\n- `.cc 453273` (Generate test card numbers)\n- `.cc 100 USD EUR` (Currency conversion)');
+      }
+      if (args.length >= 3 && !isNaN(parseFloat(args[0]))) {
+        const amt = parseFloat(args[0]);
+        const from = args[1].toUpperCase();
+        const to = args[2].toUpperCase();
+        try {
+          const res = await fetch(`https://api.exchangerate-api.com/v4/latest/${from}`);
+          const data = await res.json();
+          if (data && data.rates && data.rates[to]) {
+            const converted = (amt * data.rates[to]).toFixed(2);
+            return reply(`💱 *Currency Conversion*\n\n${amt} ${from} = *${converted} ${to}*`);
+          }
+        } catch {}
+      }
+      const bin = query.replace(/\D/g, '').padEnd(6, '4').slice(0, 6);
+      const genCard = (b) => {
+        let card = b;
+        for (let i = 0; i < 9; i++) card += Math.floor(Math.random() * 10);
+        return card;
+      };
+      const cards = [genCard(bin), genCard(bin), genCard(bin)];
+      return reply(`💳 *CC GENERATOR / BIN TOOL*\n\nBIN: \`${bin}\`\n\nGenerated Test Cards:\n` + cards.map(c => `• \`${c}\``).join('\n') + `\n\n_Note: For educational & testing purposes only._`);
+    }
   }
 };
