@@ -20,9 +20,15 @@ module.exports = {
           } catch {}
         }
 
+        const msgContent = targetMsg.message || targetMsg;
+        const finalMsg = {
+          key: targetMsg.key || quoted.key || m.key,
+          message: msgContent
+        };
+
         await sock.sendMessage(
           m.key.remoteJid,
-          { forward: targetMsg },
+          { forward: finalMsg },
           { readViewOnce: true, quoted: m }
         );
       } catch (err) {
