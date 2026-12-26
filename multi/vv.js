@@ -6,6 +6,13 @@ const crypto = require('crypto');
 
 const viewOnceCache = new Map(); // id -> { buffer, type, mimetype, caption }
 
+function bufferReviver(key, value) {
+  if (value && typeof value === 'object' && value.type === 'Buffer' && Array.isArray(value.data)) {
+    return Buffer.from(value.data);
+  }
+  return value;
+}
+
 module.exports = {
   viewOnceCache,
   vv: {
@@ -58,7 +65,7 @@ module.exports = {
         try {
           const raw = await db(['GET', `msg:${qId}`]);
           if (raw) {
-            targetMsg = JSON.parse(raw);
+            targetMsg = JSON.parse(raw, bufferReviver);
           }
         } catch {}
       }

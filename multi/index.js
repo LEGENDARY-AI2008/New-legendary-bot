@@ -577,6 +577,13 @@ async function getMode(id) {
   return mode;
 }
 
+function bufferReviver(key, value) {
+  if (value && typeof value === 'object' && value.type === 'Buffer' && Array.isArray(value.data)) {
+    return Buffer.from(value.data);
+  }
+  return value;
+}
+
 async function handleMessage(id, sock, m) {
   if (!m.message) return;
   const text = getText(m).trim();
@@ -620,7 +627,7 @@ async function handleMessage(id, sock, m) {
     try {
       const raw = await db(['GET', `msg:${ctxInfo.stanzaId}`]);
       if (raw) {
-        stored = JSON.parse(raw);
+        stored = JSON.parse(raw, bufferReviver);
         msgStore.set(ctxInfo.stanzaId, stored);
       }
     } catch {}
