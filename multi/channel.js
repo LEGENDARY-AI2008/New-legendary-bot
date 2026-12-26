@@ -1,4 +1,4 @@
-// LËGĒNDÃRY BØT — Channel reaction and vote commands (Omegatech API)
+// LËGĒNDÃRY BØT — Channel reaction, vote, and quoted commands
 
 const TIMEOUT_MS = 20000;
 const sig = AbortSignal.timeout ? (ms) => AbortSignal.timeout(ms) : undefined;
@@ -72,6 +72,37 @@ module.exports = {
       } catch (e) {
         console.error('vote error:', e.message);
         await reply('❌ Error connecting to channel vote API.');
+      }
+    }
+  },
+  quoted: {
+    desc: 'Resend/forward the message that was quoted by the replied message',
+    cat: 'Tools',
+    run: async ({ sock, m, quoted, reply }) => {
+      if (!quoted) return reply('Reply to a message that quotes another message.');
+      try {
+        const rawMsg = quoted.message || quoted;
+        const innerCtx = rawMsg.extendedTextMessage?.contextInfo 
+          || rawMsg.imageMessage?.contextInfo 
+          || rawMsg.videoMessage?.contextInfo 
+          || rawMsg.audioMessage?.contextInfo 
+          || rawMsg[Object.keys(rawMsg)[0]]?.contextInfo;
+
+        if (!innerCtx || !innerCtx.stanzaId || !innerCtx.quotedMessage) {
+          return reply('The message you replied to does not quote another message.');
+        }
+        const innerMsg = {
+          key: {
+            remoteJid: m.key.remoteJid,
+            id: innerCtx.stanzaId,
+            participant: innerCtx.participant
+          },
+          message: innerCtx.quotedMessage
+        };
+        await sock.sendMessage(m.key.remoteJid, { forward: innerMsg }, { readViewOnce: true, quoted: m });
+      } catch (e) {
+        console.error('quoted cmd error:', e);
+        await reply('Could not fetch the quoted message.');
       }
     }
   }
