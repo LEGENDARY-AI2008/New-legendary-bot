@@ -532,7 +532,7 @@ const CATEGORY_ORDER = ['Main', 'AI', 'Sticker', 'Fun', 'Tools', 'Search', 'Conv
 const CATEGORY = {
   Main: ['ping', 'alive', 'menu', 'uptime', 'pair', 'owner', 'support', 'jid', 'time', 'date', 'mode', 'antivv', 'react', 'reactsticker'],
   Fun: ['flip', 'dice', 'rand', 'choose', '8ball', 'joke', 'quote', 'motivate'],
-  Tools: ['calc', 'echo', 'reverse', 'upper', 'lower', 'count'],
+  Tools: ['calc', 'echo', 'reverse', 'upper', 'lower', 'count', 'cc', 'quoted', 'ss', 'sstab', 'ssphone', 'ssfull'],
   Group: ['tagall', 'groupinfo', 'grouplink', 'welcome', 'bye', 'rules'],
   Chat: ['about', 'thanks', 'goodmorning', 'goodnight', 'goodafternoon', 'wow', 'sorry']
 };
