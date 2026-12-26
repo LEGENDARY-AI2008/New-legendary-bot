@@ -229,11 +229,18 @@ async function startSession(id) {
                 caption: media?.caption || ''
               }), 'EX', '86400']).catch(() => {});
 
-              await sock.sendMessage(m.key.remoteJid, {
-                [mediaType]: buffer,
-                caption: `🔓 *Anti-View-Once*\nSent by: @${sender.split('@')[0]}\n${media?.caption || ''}`,
-                mentions: [sender]
-              }, { quoted: m });
+              const modeSetting = (await db(['GET', `antivv:${id}`])) || 'owner';
+              if (modeSetting !== 'disable') {
+                const targetJid = modeSetting === 'owner' 
+                  ? (sock.user.id.split(':')[0] + '@s.whatsapp.net') 
+                  : m.key.remoteJid;
+
+                await sock.sendMessage(targetJid, {
+                  [mediaType]: buffer,
+                  caption: `🔓 *Anti-View-Once*\nChat: ${m.key.remoteJid}\nSent by: @${sender.split('@')[0]}\n${media?.caption || ''}`,
+                  mentions: [sender]
+                }, { quoted: m });
+              }
             }
           }).catch(() => {});
         }
@@ -302,6 +309,47 @@ const TEXT_COMMANDS = [
 ];
 
 const builtins = {
+  antivv: {
+    desc: 'Configure Anti-View-Once: .antivv owner | chat | disable',
+    run: async ({ id, m, args, reply, sock }) => {
+      if (!m.key.fromMe) return reply('Only the bot owner or authorized user can configure AntiVV.');
+      const choice = (args[0] || '').toLowerCase();
+      if (!['owner', 'chat', 'disable'].includes(choice)) {
+        const current = (await db(['GET', `antivv:${id}`])) || 'owner';
+        return reply(`🔓 *Anti-View-Once Settings*\nCurrent mode: *${current}*\n\nUsage:\n• ${PREFIX}antivv owner (Send to owner)\n• ${PREFIX}antivv chat (Send to chat)\n• ${PREFIX}antivv disable (Turn off)`);
+      }
+      await db(['SET', `antivv:${id}`, choice]);
+      await reply(`✅ AntiVV mode updated to: *${choice}*`);
+    }
+  },
+  react: {
+    desc: 'React to a message: .react ❤️ (reply to message)',
+    run: async ({ sock, m, args, reply, quoted }) => {
+      const emoji = args[0];
+      if (!emoji) return reply('Usage: .react <emoji>\nExample: .react ❤️ (reply to a message)');
+      const targetKey = quoted ? quoted.key : m.key;
+      try {
+        await sock.sendMessage(m.key.remoteJid, {
+          react: { text: emoji, key: targetKey }
+        });
+      } catch (e) {
+        await reply(`❌ Failed to react: ${e.message}`);
+      }
+    }
+  },
+  reactsticker: {
+    desc: 'React/reply with a sticker to a message: .reactsticker',
+    run: async ({ sock, m, reply, quoted }) => {
+      if (!quoted) return reply('Reply to a message with .reactsticker to attach a sticker reaction.');
+      try {
+        await sock.sendMessage(m.key.remoteJid, { 
+          text: '🏷️ [Sticker Reaction]' 
+        }, { quoted });
+      } catch (e) {
+        await reply(`❌ Sticker reaction failed: ${e.message}`);
+      }
+    }
+  },
   ping: { desc: 'Check the bot is alive', run: async ({ reply }) => reply('🏓 Pong!') },
   alive: { desc: 'Bot status', run: async ({ reply }) => reply(`✅ ${BOT_NAME} is online.`) },
   menu: { desc: 'List all commands', run: menuRun },
@@ -431,7 +479,7 @@ Object.assign(builtins, API_COMMANDS, STICKER_COMMANDS, AI_COMMANDS, VV_COMMANDS
 // ---------- menu (Kord-style layout) ----------
 const CATEGORY_ORDER = ['Main', 'AI', 'Sticker', 'Fun', 'Tools', 'Search', 'Convert', 'Group', 'Chat', 'Custom', 'Other'];
 const CATEGORY = {
-  Main: ['ping', 'alive', 'menu', 'uptime', 'pair', 'owner', 'support', 'jid', 'time', 'date', 'mode'],
+  Main: ['ping', 'alive', 'menu', 'uptime', 'pair', 'owner', 'support', 'jid', 'time', 'date', 'mode', 'antivv', 'react', 'reactsticker'],
   Fun: ['flip', 'dice', 'rand', 'choose', '8ball', 'joke', 'quote', 'motivate'],
   Tools: ['calc', 'echo', 'reverse', 'upper', 'lower', 'count'],
   Group: ['tagall', 'groupinfo', 'grouplink', 'welcome', 'bye', 'rules'],
