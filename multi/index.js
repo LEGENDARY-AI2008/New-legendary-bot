@@ -156,6 +156,9 @@ async function startSession(id) {
   }
 
   const { state, saveCreds } = await useMultiFileAuthState(dir);
+  const isRegistered = state.creds && state.creds.registered;
+  const browserIdentity = isRegistered ? ['Android', 'Chrome', '125.0.0'] : ['Ubuntu', 'Chrome', '22.0.04'];
+
   const sock = makeWASocket({
     auth: state,
     logger: pino({ level: 'silent' }),
@@ -163,7 +166,7 @@ async function startSession(id) {
     markOnlineOnConnect: false,
     syncFullHistory: false,
     shouldSyncHistoryMessage: () => false,
-    browser: [BOT_NAME, 'Chrome', '1.0']
+    browser: browserIdentity
   });
   running.set(id, { sock });
 
