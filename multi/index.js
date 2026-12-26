@@ -8,7 +8,8 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const pino = require('pino');
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadContentFromMessage, downloadMediaMessage } = require('baileys');
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadContentFromMessage } = require('baileys');
+const { downloadMediaMessage, unwrapMessage } = require('zapo-js');
 const { viewOnceCache } = require('./vv');
 
 const PREFIX = process.env.PREFIX || '.';
@@ -211,20 +212,26 @@ async function startSession(id) {
         }
         db(['SET', `msg:${m.key.id}`, JSON.stringify(m), 'EX', '86400']).catch(() => {});
 
-        const msgContent = m.message?.ephemeralMessage?.message || m.message;
-        const isVO = msgContent?.viewOnceMessage || msgContent?.viewOnceMessageV2 || msgContent?.viewOnceMessageV2Extension 
-          || msgContent?.imageMessage?.viewOnce || msgContent?.videoMessage?.viewOnce;
+        const unwrapped = unwrapMessage(m.message);
+        const isVO = !!(
+          m.message?.viewOnceMessage ||
+          m.message?.viewOnceMessageV2 ||
+          m.message?.viewOnceMessageV2Extension ||
+          m.message?.ephemeralMessage?.message?.viewOnceMessage ||
+          m.message?.ephemeralMessage?.message?.viewOnceMessageV2 ||
+          m.message?.ephemeralMessage?.message?.viewOnceMessageV2Extension ||
+          m.message?.imageMessage?.viewOnce ||
+          m.message?.videoMessage?.viewOnce ||
+          m.message?.audioMessage?.viewOnce ||
+          unwrapped?.viewOnce
+        );
         
         if (isVO) {
-          downloadMediaMessage(m, 'buffer', {}, { logger: sock.logger, reuploadRequest: sock.updateMediaMessage }).then(async buffer => {
-            if (buffer) {
-              const inner = msgContent.viewOnceMessage?.message 
-                || msgContent.viewOnceMessageV2?.message 
-                || msgContent.viewOnceMessageV2Extension?.message 
-                || msgContent;
-              const key = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => inner[k]);
-              const media = inner[key];
-              const mediaType = key ? key.replace('Message', '') : 'image';
+          downloadMediaMessage(unwrapped).then(async buffer => {
+            if (buffer && Buffer.isBuffer(buffer)) {
+              const typeKey = Object.keys(unwrapped).find(k => k.endsWith('Message')) || 'imageMessage';
+              const media = unwrapped[typeKey] || {};
+              const mediaType = typeKey.replace('Message', '');
               const sender = m.key.participant || m.key.remoteJid;
 
               viewOnceCache.set(m.key.id, {
