@@ -11,49 +11,42 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
+function bufferReviver(key, value) {
+  if (value && typeof value === 'object' && value.type === 'Buffer' && Array.isArray(value.data)) {
+    return Buffer.from(value.data);
+  }
+  return value;
+}
+
 module.exports = {
   viewOnceCache: new Map(),
   vv: {
     desc: 'resend a viewonce media as a normal media (Kord-Ai engine)',
     cat: 'Tools',
-    run: async ({ sock, m, quoted, reply }) => {
+    run: async ({ sock, m, quoted, reply, db }) => {
       if (!quoted) {
         return reply('_*𝌫 Reply To A Viewonce Message*_');
       }
 
-      // 1. Try Kord-Ai native server-side forward with readViewOnce: true (bypasses device restrictions)
-      try {
-        let msg = quoted.message || quoted;
-        const unwrapped = unwrapMessage(msg);
-        
-        let forwardMsg = unwrapped;
-        const typeKey = Object.keys(forwardMsg).find(k => k.endsWith('Message'));
-        if (typeKey && forwardMsg[typeKey]) {
-          forwardMsg[typeKey] = { ...forwardMsg[typeKey], viewOnce: false };
-        }
+      const qId = quoted.key?.id;
 
-        await sock.sendMessage(
-          m.key.remoteJid,
-          { forward: { key: quoted.key || m.key, message: forwardMsg } },
-          { readViewOnce: true, quoted: m }
-        );
-        return;
-      } catch (forwardErr) {
-        console.log('Native forward fallback, trying downloadMediaMessage:', forwardErr?.message);
+      // Check Redis store for full original WAMessage object with binary media keys
+      let targetMsg = quoted;
+      if (qId && db) {
+        try {
+          const raw = await db(['GET', `msg:${qId}`]);
+          if (raw) {
+            targetMsg = JSON.parse(raw, bufferReviver);
+          }
+        } catch {}
       }
 
-      // 2. Fallback: downloadMediaMessage
       let tmpFile = null;
       try {
-        const rawMsg = quoted.message || quoted;
+        const rawMsg = targetMsg.message || targetMsg;
         const unwrapped = unwrapMessage(rawMsg);
 
-        const msgObj = {
-          key: quoted.key || m.key,
-          message: unwrapped
-        };
-
-        const buffer = await downloadMediaMessage(msgObj);
+        const buffer = await downloadMediaMessage(unwrapped);
         if (!buffer || !Buffer.isBuffer(buffer)) {
           return reply('_*𝌫 Couldn\'t fetch that viewonce*_');
         }
