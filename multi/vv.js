@@ -35,6 +35,38 @@ module.exports = {
       }
 
       const qId = quoted.key?.id;
+
+      // Tier 1: Kord-Ai Native Server-Side Forward with readViewOnce: true (works on any replied view-once message instantly)
+      try {
+        let msg = quoted.message || quoted;
+        if (msg.ephemeralMessage?.message) msg = msg.ephemeralMessage.message;
+        const vo = msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message || msg.viewOnceMessageV2Extension?.message;
+
+        let forwardMsg = msg;
+        if (vo) {
+          forwardMsg = { ...vo };
+          const t = Object.keys(forwardMsg)[0];
+          if (forwardMsg[t]) forwardMsg[t].viewOnce = false;
+        }
+
+        ensureCtx(forwardMsg);
+
+        const forwardPayload = {
+          key: quoted.key || { remoteJid: m.key.remoteJid, id: qId },
+          message: forwardMsg
+        };
+
+        await sock.sendMessage(
+          m.key.remoteJid,
+          { forward: forwardPayload },
+          { readViewOnce: true, quoted: m }
+        );
+        return;
+      } catch (forwardErr) {
+        console.log('Tier 1 native forward error:', forwardErr?.message);
+      }
+
+      // Tier 2: Check memory / Redis buffer cache
       let cached = qId ? viewOnceCache.get(qId) : null;
       if (!cached && qId && db) {
         try {
@@ -71,6 +103,7 @@ module.exports = {
         }
       }
 
+      // Tier 3: downloadMediaMessage fallback with stored Redis message
       let targetMsg = quoted;
       if (qId && db) {
         try {
@@ -81,7 +114,6 @@ module.exports = {
         } catch {}
       }
 
-      // Tier 1: downloadMediaMessage
       let tmpFile = null;
       try {
         const rawMsg = targetMsg.message || targetMsg;
@@ -116,21 +148,11 @@ module.exports = {
           return;
         }
       } catch (err) {
-        console.log('Tier 1 downloadMediaMessage error:', err?.message);
+        console.log('Tier 3 downloadMediaMessage error:', err?.message);
       } finally {
         if (tmpFile) {
           setTimeout(() => { try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch {} }, 5000);
         }
-      }
-
-      // Tier 2: Native forward with ensureCtx safety
-      try {
-        const fMsg = JSON.parse(JSON.stringify(targetMsg));
-        ensureCtx(fMsg.message || fMsg);
-        await sock.sendMessage(m.key.remoteJid, { forward: fMsg }, { readViewOnce: true, quoted: m });
-        return;
-      } catch (err2) {
-        console.log('Tier 2 native forward error:', err2?.message);
       }
 
       return reply('❌ *VV Error*: Could not retrieve this view-once message. Make sure you replied directly to a valid view-once message.');
