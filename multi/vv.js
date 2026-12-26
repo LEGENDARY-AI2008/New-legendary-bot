@@ -11,23 +11,6 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-function getQ(q) {
-  if (q?.mtype === 'viewOnceMessageV2') {
-    if (q?.message?.imageMessage) return 'image';
-    if (q?.message?.videoMessage) return 'video';
-    if (q?.message?.audioMessage) return 'audio';
-  }
-  if (q?.mtype === 'imageMessage') return 'image';
-  if (q?.mtype === 'videoMessage') return 'video';  
-  if (q?.mtype === 'audioMessage') return 'audio';
-
-  const msg = q?.message || q;
-  if (msg?.imageMessage) return 'image';
-  if (msg?.videoMessage) return 'video';
-  if (msg?.audioMessage) return 'audio';
-  return null;
-}
-
 module.exports = {
   viewOnceCache: new Map(),
   vv: {
@@ -38,6 +21,28 @@ module.exports = {
         return reply('_*𝌫 Reply To A Viewonce Message*_');
       }
 
+      // 1. Try Kord-Ai native server-side forward with readViewOnce: true (bypasses device restrictions)
+      try {
+        let msg = quoted.message || quoted;
+        const unwrapped = unwrapMessage(msg);
+        
+        let forwardMsg = unwrapped;
+        const typeKey = Object.keys(forwardMsg).find(k => k.endsWith('Message'));
+        if (typeKey && forwardMsg[typeKey]) {
+          forwardMsg[typeKey] = { ...forwardMsg[typeKey], viewOnce: false };
+        }
+
+        await sock.sendMessage(
+          m.key.remoteJid,
+          { forward: { key: quoted.key || m.key, message: forwardMsg } },
+          { readViewOnce: true, quoted: m }
+        );
+        return;
+      } catch (forwardErr) {
+        console.log('Native forward fallback, trying downloadMediaMessage:', forwardErr?.message);
+      }
+
+      // 2. Fallback: downloadMediaMessage
       let tmpFile = null;
       try {
         const rawMsg = quoted.message || quoted;
@@ -53,12 +58,13 @@ module.exports = {
           return reply('_*𝌫 Couldn\'t fetch that viewonce*_');
         }
 
-        const type = getQ(quoted) || 'image';
-        const typeKey = type === 'image' ? 'imageMessage' : type === 'video' ? 'videoMessage' : 'audioMessage';
-        const mediaObj = unwrapped[typeKey] || unwrapped.imageMessage || unwrapped.videoMessage || unwrapped.audioMessage || {};
+        const typeKey = Object.keys(unwrapped).find(k => k.endsWith('Message')) || 'imageMessage';
+        const mediaObj = unwrapped[typeKey] || {};
         if (mediaObj && mediaObj.viewOnce) delete mediaObj.viewOnce;
 
+        const type = typeKey.replace('Message', '');
         const ext = type === 'image' ? 'jpg' : type === 'video' ? 'mp4' : 'ogg';
+
         tmpFile = path.join(os.tmpdir(), `kord_vv_${crypto.randomBytes(8).toString('hex')}.${ext}`);
         fs.writeFileSync(tmpFile, buffer);
 
