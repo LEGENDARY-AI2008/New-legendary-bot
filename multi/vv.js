@@ -25,6 +25,30 @@ module.exports = {
         } catch {}
       }
 
+      // 1. Try Kord-Ai native forward with readViewOnce: true
+      try {
+        let msg = targetMsg.message || targetMsg;
+        if (msg.ephemeralMessage?.message) msg = msg.ephemeralMessage.message;
+        const vo = msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message || msg.viewOnceMessageV2Extension?.message;
+
+        let forwardMsg = msg;
+        if (vo) {
+          forwardMsg = { ...vo };
+          const t = Object.keys(forwardMsg)[0];
+          if (forwardMsg[t]) forwardMsg[t].viewOnce = false;
+        }
+
+        await sock.sendMessage(
+          m.key.remoteJid,
+          { forward: { key: targetMsg.key || quoted.key || m.key, message: forwardMsg } },
+          { readViewOnce: true, quoted: m }
+        );
+        return;
+      } catch (kordErr) {
+        console.log('Kord forward fallback, trying downloadMediaMessage:', kordErr?.message);
+      }
+
+      // 2. Fallback: downloadMediaMessage
       let tmpFile = null;
       try {
         const q = targetMsg.message ? targetMsg : { key: quoted.key || m.key, message: targetMsg };
