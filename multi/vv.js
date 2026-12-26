@@ -13,17 +13,6 @@ function bufferReviver(key, value) {
   return value;
 }
 
-function ensureCtx(obj) {
-  if (!obj || typeof obj !== 'object') return;
-  for (const k of ['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage']) {
-    if (obj[k] && !obj[k].contextInfo) obj[k].contextInfo = {};
-  }
-  if (obj.viewOnceMessage?.message) ensureCtx(obj.viewOnceMessage.message);
-  if (obj.viewOnceMessageV2?.message) ensureCtx(obj.viewOnceMessageV2.message);
-  if (obj.viewOnceMessageV2Extension?.message) ensureCtx(obj.viewOnceMessageV2Extension.message);
-  if (obj.ephemeralMessage?.message) ensureCtx(obj.ephemeralMessage.message);
-}
-
 module.exports = {
   viewOnceCache,
   vv: {
@@ -35,6 +24,42 @@ module.exports = {
       }
 
       const qId = quoted.key?.id;
+      let cached = qId ? viewOnceCache.get(qId) : null;
+      if (!cached && qId && db) {
+        try {
+          const rawVo = await db(['GET', `vo_buf:${qId}`]);
+          if (rawVo) {
+            const parsed = JSON.parse(rawVo, bufferReviver);
+            cached = {
+              buffer: Buffer.from(parsed.buffer, 'base64'),
+              type: parsed.type,
+              mimetype: parsed.mimetype,
+              caption: parsed.caption
+            };
+            viewOnceCache.set(qId, cached);
+          }
+        } catch {}
+      }
+
+      if (cached) {
+        let tmpCacheFile = null;
+        try {
+          const ext = cached.type === 'image' ? 'jpg' : cached.type === 'video' ? 'mp4' : 'ogg';
+          tmpCacheFile = path.join(os.tmpdir(), `vv_cache_${crypto.randomBytes(8).toString('hex')}.${ext}`);
+          fs.writeFileSync(tmpCacheFile, cached.buffer);
+
+          await sock.sendMessage(m.key.remoteJid, {
+            [cached.type]: { url: tmpCacheFile },
+            caption: cached.caption || ''
+          }, { quoted: m });
+
+          setTimeout(() => { try { if (fs.existsSync(tmpCacheFile)) fs.unlinkSync(tmpCacheFile); } catch {} }, 5000);
+          return;
+        } catch (e) {
+          console.error('cached vv send error:', e);
+        }
+      }
+
       let targetMsg = quoted;
       if (qId && db) {
         try {
@@ -45,38 +70,51 @@ module.exports = {
         } catch {}
       }
 
+      let tmpFile = null;
       try {
-        let msg = targetMsg.message || targetMsg;
-        if (msg.ephemeralMessage?.message) msg = msg.ephemeralMessage.message;
-        
-        const vo = msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message || msg.viewOnceMessageV2Extension?.message;
-        let forwardMsg = msg;
-        if (vo) {
-          forwardMsg = { ...vo };
-          const t = Object.keys(forwardMsg)[0];
-          if (forwardMsg[t]) {
-            forwardMsg[t] = { ...forwardMsg[t], viewOnce: false };
-          }
-        } else {
-          for (const k of ['imageMessage', 'videoMessage', 'audioMessage']) {
-            if (forwardMsg[k] && forwardMsg[k].viewOnce) {
-              forwardMsg[k] = { ...forwardMsg[k], viewOnce: false };
-            }
-          }
-        }
+        let rawMsg = targetMsg.message || targetMsg;
+        if (rawMsg.ephemeralMessage?.message) rawMsg = rawMsg.ephemeralMessage.message;
+        if (rawMsg.viewOnceMessage?.message) rawMsg = rawMsg.viewOnceMessage.message;
+        if (rawMsg.viewOnceMessageV2?.message) rawMsg = rawMsg.viewOnceMessageV2.message;
+        if (rawMsg.viewOnceMessageV2Extension?.message) rawMsg = rawMsg.viewOnceMessageV2Extension.message;
 
-        ensureCtx(forwardMsg);
+        const msgObj = {
+          key: targetMsg.key || quoted.key || m.key,
+          message: rawMsg
+        };
 
-        await sock.sendMessage(
-          m.key.remoteJid,
-          { forward: { key: targetMsg.key || quoted.key || m.key, message: forwardMsg } },
-          { readViewOnce: true, quoted: m }
+        const buffer = await downloadMediaMessage(
+          msgObj,
+          'buffer',
+          {},
+          { logger: sock.logger, reuploadRequest: sock.updateMediaMessage }
         );
-        return;
+
+        if (buffer && Buffer.isBuffer(buffer)) {
+          const key = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => rawMsg[k]);
+          const media = rawMsg[key] || {};
+          const type = key ? key.replace('Message', '') : 'image';
+          const ext = type === 'image' ? 'jpg' : type === 'video' ? 'mp4' : 'ogg';
+
+          tmpFile = path.join(os.tmpdir(), `vv_${crypto.randomBytes(8).toString('hex')}.${ext}`);
+          fs.writeFileSync(tmpFile, buffer);
+
+          await sock.sendMessage(m.key.remoteJid, {
+            [type]: { url: tmpFile },
+            caption: media.caption || ''
+          }, { quoted: m });
+          return;
+        }
       } catch (err) {
-        console.error('Kord forward error:', err);
-        return reply(`❌ *VV Debug Error*:\n\`${err?.message || err}\``);
+        console.error('vv download error:', err);
+        return reply(`❌ *VV Error*:\n\`${err?.message || err}\``);
+      } finally {
+        if (tmpFile) {
+          setTimeout(() => { try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch {} }, 5000);
+        }
       }
+
+      return reply('❌ *VV Error*: Could not download view-once media. Make sure you replied to a valid view-once message.');
     }
   },
   viewonce: {
