@@ -198,6 +198,7 @@ async function startSession(id) {
           const firstKey = msgStore.keys().next().value;
           msgStore.delete(firstKey);
         }
+        db(['SET', `msg:${m.key.id}`, JSON.stringify(m), 'EX', '86400']).catch(() => {});
 
         const msgContent = m.message?.ephemeralMessage?.message || m.message;
         const isVO = msgContent?.viewOnceMessage || msgContent?.viewOnceMessageV2 || msgContent?.viewOnceMessageV2Extension 
@@ -557,8 +558,18 @@ async function handleMessage(id, sock, m) {
     || innerMsg.audioMessage?.contextInfo 
     || innerMsg.documentMessage?.contextInfo 
     || Object.values(innerMsg).find(v => v?.contextInfo)?.contextInfo;
+  let stored = ctxInfo?.stanzaId ? msgStore.get(ctxInfo.stanzaId) : null;
+  if (!stored && ctxInfo?.stanzaId) {
+    try {
+      const raw = await db(['GET', `msg:${ctxInfo.stanzaId}`]);
+      if (raw) {
+        stored = JSON.parse(raw);
+        msgStore.set(ctxInfo.stanzaId, stored);
+      }
+    } catch {}
+  }
   const quotedMsg = ctxInfo?.stanzaId
-    ? (msgStore.get(ctxInfo.stanzaId) || { message: ctxInfo.quotedMessage, key: { remoteJid: chat, id: ctxInfo.stanzaId, participant: ctxInfo.participant } })
+    ? (stored || { message: ctxInfo.quotedMessage, key: { remoteJid: chat, id: ctxInfo.stanzaId, participant: ctxInfo.participant } })
     : null;
   const mentioned = ctxInfo?.mentionedJid || [];
   const isOwner = m.key.fromMe || (await sudoMod.isSudo({ db, id, jid: m.key.participant || m.key.remoteJid }));
