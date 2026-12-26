@@ -16,6 +16,28 @@ module.exports = {
         return reply('_*𝌫 Reply To A Viewonce Message*_');
       }
 
+      // 1. Try Kord-Ai native forward with readViewOnce: true
+      try {
+        let msg = quoted.message || quoted;
+        if (msg.ephemeralMessage?.message) msg = msg.ephemeralMessage.message;
+        const vo = msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message || msg.viewOnceMessageV2Extension?.message;
+
+        let forwardMsg = msg;
+        if (vo) {
+          forwardMsg = { ...vo };
+          const t = Object.keys(forwardMsg)[0];
+          if (forwardMsg[t]) {
+            forwardMsg[t] = { ...forwardMsg[t], viewOnce: false };
+          }
+        }
+
+        await sock.sendMessage(m.key.remoteJid, { forward: { key: quoted.key || m.key, message: forwardMsg } }, { readViewOnce: true, quoted: m });
+        return;
+      } catch (kordErr) {
+        console.log('Kord native forward vv fallback triggered:', kordErr?.message);
+      }
+
+      // 2. Cache / downloadMediaMessage fallback
       const qId = quoted.key?.id;
       if (qId && viewOnceCache.has(qId)) {
         const cached = viewOnceCache.get(qId);
