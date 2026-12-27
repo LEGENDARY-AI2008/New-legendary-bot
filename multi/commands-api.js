@@ -1632,7 +1632,7 @@ async function isBotAdmin(ednut, chat) {
 }
 
 async function setMemberTag(ednut, chat, label, badge) {
-  const { proto } = await import("@whiskeysockets/baileys");
+  const { proto } = await import("baileys");
   const orig = proto.MemberLabel.encode;
   if (!orig.toString().includes("showAdminBadge")) {
     proto.MemberLabel.encode = function (msg, writer) {
