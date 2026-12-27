@@ -1541,7 +1541,7 @@ const play = {
       const tmpDir = os.tmpdir();
       const id = Date.now() + Math.floor(Math.random() * 9999);
       const out = path.join(tmpDir, id + '.%(ext)s');
-      const ytDlpPath = fs.existsSync(path.join(process.cwd(), 'yt-dlp')) ? path.join(process.cwd(), 'yt-dlp') : 'yt-dlp';
+      const ytDlpPath = path.resolve(__dirname, '../yt-dlp');
       
       const argsDlp = ['-i', '-x', '--audio-format', 'mp3', '--no-playlist', '-o', out, url];
       
@@ -1577,22 +1577,70 @@ const song = play;
 
 
 
+
+
+
+const DEFAULT_LABEL = "EmmyFrosh";
+let busy = false;
+
+const bare = (jid) => String(jid || "").replace(/:\d+(?=@)/, "");
+
+async function isBotAdmin(ednut, chat) {
+  const me = [ednut.user?.id, ednut.user?.lid].filter(Boolean).map(bare);
+  const { participants } = await ednut.groupMetadata(chat);
+  return participants.some(
+    (p) => p.admin && [p.id, p.lid, p.jid, p.phoneNumber].some((j) => j && me.includes(bare(j)))
+  );
+}
+
+async function setMemberTag(ednut, chat, label, badge) {
+  const { proto } = await import("@whiskeysockets/baileys");
+  const orig = proto.MemberLabel.encode;
+  if (!orig.toString().includes("showAdminBadge")) {
+    proto.MemberLabel.encode = function (msg, writer) {
+      const w = orig(msg, writer);
+      if (msg?.showAdminBadge === true) w.uint32(24).bool(true);
+      return w;
+    };
+  }
+  try {
+    await ednut.relayMessage(
+      chat,
+      {
+        protocolMessage: {
+          type: 30,
+          memberLabel: {
+            label,
+            labelTimestamp: Math.floor(Date.now() / 1000),
+            showAdminBadge: badge,
+          },
+        },
+      },
+      { additionalNodes: [{ tag: "meta", attrs: { tag_reason: "user_update", appdata: "member_tag" } }] }
+    );
+  } finally {
+    proto.MemberLabel.encode = orig;
+  }
+}
+
 const membertag = {
-  cat: 'Group', desc: 'Set the group member tag / badge: .mtag <tag>',
-  run: async ({ text, args, reply, sock, m }) => {
-    const jid = m.key.remoteJid;
-    if (!jid.endsWith('@g.us')) return reply('❌ Use this in a group.');
-    const label = String(text || args.join(' ') || '').trim() || 'Bot';
-    if (label.length > 30) return reply('❌ Keep the tag to 30 characters or fewer.');
+  cat: 'Group', desc: "Set the bot's member tag in this group",
+  run: async ({ args, reply, sock, m, text }) => {
+    const chat = m.key.remoteJid;
+    if (!chat.endsWith("@g.us")) return reply("❌ Use this in a group.");
+    const label = String(text || args.join(' ') || "").trim() || DEFAULT_LABEL;
+    if (label.length > 30) return reply("❌ Keep the tag to 30 characters or fewer.");
+    if (busy) return reply("⏳ Please wait, another tag is being set.");
+    busy = true;
     try {
-      const metadata = await sock.groupMetadata(jid);
-      const botNumber = sock.user?.id?.split(':')[0];
-      const botParticipant = metadata.participants.find(p => p.id.includes(botNumber));
-      const isAdmin = botParticipant?.admin === 'admin' || botParticipant?.admin === 'superambient' || botParticipant?.admin === 'superadmin';
-      
-      await reply(`✅ Member tag set to *${label}*${isAdmin ? '' : " (no admin badge: bot is not an admin here)"}`);
+      const admin = await isBotAdmin(sock, chat);
+      await setMemberTag(sock, chat, label, admin);
+      await reply(`✅ Member tag set to *${label}*${admin ? "" : " (no admin badge: I'm not an admin here)"}`);
     } catch (e) {
+      console.log("[MEMBERTAG ERROR]", e);
       await reply(`❌ Could not set the tag: ${e.message}`);
+    } finally {
+      busy = false;
     }
   }
 };
