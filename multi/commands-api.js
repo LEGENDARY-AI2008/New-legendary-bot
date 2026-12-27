@@ -1517,25 +1517,54 @@ const motivation = {
 };
 
 
+
+
+
 const play = {
-  cat: 'Tools', desc: 'Download audio from YouTube (.play <song>)',
+  cat: 'Tools', desc: 'Download audio from YouTube (.play <song name>)',
   run: async ({ args, reply, sock, m }) => {
     if (!args.length) return reply('_Provide a song name! Example: .play Levitating_');
     const query = args.join(' ');
-    await reply('🎵 Searching for your song...');
+    await reply('🎵 Searching & downloading audio...');
     try {
       const yts = require('yt-search');
       const search = await yts(query);
       const vid = search.videos[0];
       if (!vid) return reply('❌ Song not found!');
       const { title, thumbnail, timestamp, url } = vid;
-      await reply(`*Title:* ${title}\n*Duration:* ${timestamp}\n*URL:* ${url}\n\n📥 Processing audio...`);
+      
+      const fs = require('fs');
+      const path = require('path');
+      const os = require('os');
+      const { execFile } = require('child_process');
+      
+      const tmpDir = os.tmpdir();
+      const id = Date.now() + Math.floor(Math.random() * 9999);
+      const out = path.join(tmpDir, id + '.%(ext)s');
+      const ytDlpPath = path.join(__dirname, '..', 'yt-dlp');
+      
+      const argsDlp = ['-i', '-x', '--audio-format', 'mp3', '--no-playlist', '-o', out, url];
+      
+      await new Promise((resolve, reject) => {
+        execFile(ytDlpPath, argsDlp, { maxBuffer: 20971520 }, (err, stdout, stderr) => {
+          if (err) return reject(new Error(stderr || err.message));
+          resolve(stdout);
+        });
+      });
+      
+      const files = fs.readdirSync(tmpDir);
+      const f = files.find(x => x.startsWith(id + '.'));
+      if (!f) throw new Error('Downloaded audio file not found.');
+      const fullPath = path.join(tmpDir, f);
+      const audioBuffer = fs.readFileSync(fullPath);
+      
       if (sock && sock.sendMessage) {
         await sock.sendMessage(m.key.remoteJid, { image: { url: thumbnail }, caption: `*Title:* ${title}\n*Duration:* ${timestamp}\n*URL:* ${url}` }, { quoted: m });
-        await sock.sendMessage(m.key.remoteJid, { audio: { url: url }, mimetype: 'audio/mp4', ptt: false }, { quoted: m });
+        await sock.sendMessage(m.key.remoteJid, { audio: audioBuffer, mimetype: 'audio/mpeg', ptt: false }, { quoted: m });
       }
+      try { fs.unlinkSync(fullPath); } catch {}
     } catch (e) {
-      await reply('❌ Error: ' + e.message);
+      await reply('❌ Download failed: ' + e.message);
     }
   }
 };
