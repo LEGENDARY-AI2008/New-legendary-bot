@@ -1553,12 +1553,15 @@ const play = {
 
       let audioBuffer = null;
 
+      const ffmpegDir = '/root/.hermes/tools/ffmpeg-9.0.1-linux-x64/bin';
+      const env = { ...process.env, PATH: `${process.env.PATH || ''}:${ffmpegDir}` };
+
       // Try David Cyril API first
       try {
         let ytTarget = videoUrl;
         if (!/^https?:\/\//i.test(ytTarget) || ytTarget.includes('search')) {
           ytTarget = await new Promise((res, rej) => 
-            execFile(path.join(process.cwd(), 'yt-dlp'), ['--flat-playlist', '--print', '%(id)s', 'ytsearch1:' + query], (e, o) => 
+            execFile(path.join(process.cwd(), 'yt-dlp'), ['--flat-playlist', '--print', '%(id)s', 'ytsearch1:' + query], { env }, (e, o) => 
               o && o.trim() ? res('https://www.youtube.com/watch?v=' + o.trim().split(/\s/)[0]) : rej(new Error('Song not found'))
             )
           );
@@ -1585,7 +1588,7 @@ const play = {
         const ytargs = ['-i', '-x', '--audio-format', 'mp3', '--no-playlist', '-o', out, /^https?:\/\//i.test(query) ? query : 'ytsearch1:' + query];
         
         await new Promise((res, rej) => 
-          execFile(ytDlpPath, ytargs, { maxBuffer: 20971520 }, (e, o, err) => {
+          execFile(ytDlpPath, ytargs, { maxBuffer: 20971520, env }, (e, o, err) => {
             const files = fs.readdirSync(TMP).filter(x => x.startsWith(fileId + '.'));
             if (files.length > 0) res(o);
             else rej(new Error((err || e?.message || 'yt-dlp download failed').slice(-400)));
