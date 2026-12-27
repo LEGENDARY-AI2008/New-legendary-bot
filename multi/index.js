@@ -191,7 +191,10 @@ async function startSession(id) {
       onOpen(id, sock).catch((e) => log(`[${id}] onOpen: ${e.message}`));
     }
     if (connection === 'close') {
-      running.delete(id);
+      if (running.has(id)) {
+        try { running.get(id).sock.end(undefined); } catch {}
+        running.delete(id);
+      }
       const code = lastDisconnect?.error?.output?.statusCode;
       if (code === DisconnectReason.loggedOut) {
         await wipePerson(id).catch((e) => log(`[${id}] wipe failed: ${e.message}`));
@@ -611,9 +614,9 @@ function allCommandNames() {
 }
 
 function getText(m) {
-  let msg = m.message || {};
-  if (msg.ephemeralMessage) msg = msg.ephemeralMessage.message || {};
-  return msg.conversation || msg.extendedTextMessage?.text || msg.imageMessage?.caption || '';
+  let msg = m?.message || {};
+  if (msg?.ephemeralMessage?.message) msg = msg.ephemeralMessage.message;
+  return msg?.conversation || msg?.extendedTextMessage?.text || msg?.imageMessage?.caption || '';
 }
 
 async function getMode(id) {
@@ -662,8 +665,8 @@ async function handleMessage(id, sock, m) {
     return sent;
   };
   // Extract quoted message (for commands like .toimg / .kick on a reply) and any @mentions.
-  let innerMsg = m.message || {};
-  if (innerMsg.ephemeralMessage) innerMsg = innerMsg.ephemeralMessage.message || {};
+  let innerMsg = m?.message || {};
+  if (innerMsg?.ephemeralMessage?.message) innerMsg = innerMsg.ephemeralMessage.message;
   const ctxInfo = innerMsg.extendedTextMessage?.contextInfo 
     || innerMsg.imageMessage?.contextInfo 
     || innerMsg.videoMessage?.contextInfo 
