@@ -1685,12 +1685,191 @@ const membertag = {
 const mtag = membertag;
 const adminbadge = membertag;
 
+const chatgpt = {
+  cat: 'AI', desc: 'Ask ChatGPT 4o: .chatgpt <question>',
+  run: async ({ args, reply }) => {
+    if (!args.length) return reply('_Provide a prompt! Example: .chatgpt What is quantum physics?_');
+    try {
+      const res = await getJson(`https://api-abztech.apps.mistral.run/ai/chatgpt?q=${encodeURIComponent(args.join(' '))}`);
+      if (res && res.status && res.response) {
+        await reply(`🤖 *ChatGPT 4o*\n\n${res.response}`);
+      } else {
+        await reply('❌ AI service returned no response.');
+      }
+    } catch (e) {
+      await reply('❌ ChatGPT error: ' + e.message);
+    }
+  }
+};
+const gpt = chatgpt;
+
+const gsearch = {
+  cat: 'Search', desc: 'Search Google: .gsearch <query>',
+  run: async ({ args, reply }) => {
+    if (!args.length) return reply('_Provide a search query! Example: .gsearch Node.js latest features_');
+    try {
+      const res = await getJson(`https://api-abztech.apps.mistral.run/search/google?q=${encodeURIComponent(args.join(' '))}`);
+      if (res && res.status && res.results && res.results.length) {
+        let text = `🔍 *Google Search Results*\n`;
+        for (const item of res.results.slice(0, 5)) {
+          text += `\n📌 *${item.title}*\n_${item.snippet}_\n🔗 ${item.url}\n`;
+        }
+        await reply(text);
+      } else {
+        await reply('❌ No search results found.');
+      }
+    } catch (e) {
+      await reply('❌ Search error: ' + e.message);
+    }
+  }
+};
+const google = gsearch;
+
+const country = {
+  cat: 'Search', desc: 'Get country info: .country <name>',
+  run: async ({ args, reply }) => {
+    if (!args.length) return reply('_Provide a country name! Example: .country Nigeria_');
+    try {
+      const res = await getJson(`https://api-abztech.apps.mistral.run/search/countries?q=${encodeURIComponent(args.join(' '))}`);
+      if (res && res.status && res.countries && res.countries.length) {
+        const c = res.countries[0];
+        await reply(`🌍 *${c.name}*\n\n🏙️ Capital: ${c.capital}\n👥 Population: ${c.population}\n🗺️ Region: ${c.region}\n💰 Currency: ${JSON.stringify(c.currencies)}\n🚩 Flag: ${c.flag || 'N/A'}`);
+      } else {
+        await reply('❌ Country not found.');
+      }
+    } catch (e) {
+      await reply('❌ Country lookup error: ' + e.message);
+    }
+  }
+};
+
+const movie = {
+  cat: 'Search', desc: 'Search movies/series: .movie <title>',
+  run: async ({ args, reply, sock, m }) => {
+    if (!args.length) return reply('_Provide a movie title! Example: .movie Avatar_');
+    try {
+      const res = await getJson(`https://api-abztech.apps.mistral.run/search/moviebox2?q=${encodeURIComponent(args.join(' '))}`);
+      if (res && res.success && res.results && res.results.length) {
+        const mov = res.results[0];
+        const caption = `🎬 *${mov.title}*\n\n📅 Released: ${mov.releaseDate || 'N/A'}\n⭐ Rating: ${mov.rating || 'N/A'}\n\n${mov.description || 'No description.'}`;
+        if (mov.poster && sock && sock.sendMessage) {
+          await sock.sendMessage(m.key.remoteJid, { image: { url: mov.poster }, caption }, { quoted: m });
+        } else {
+          await reply(caption);
+        }
+      } else {
+        await reply('❌ Movie not found.');
+      }
+    } catch (e) {
+      await reply('❌ Movie search error: ' + e.message);
+    }
+  }
+};
+
+const apk = {
+  cat: 'Tools', desc: 'Search modded Android APKs: .apk <app name>',
+  run: async ({ args, reply }) => {
+    if (!args.length) return reply('_Provide an app name! Example: .apk whatsapp_');
+    try {
+      const res = await getJson(`https://api-abztech.apps.mistral.run/download/liteapks?q=${encodeURIComponent(args.join(' '))}`);
+      if (res && res.status && res.results && res.results.length) {
+        let text = `📦 *LiteAPKs Results*\n`;
+        for (const app of res.results.slice(0, 5)) {
+          text += `\n📱 *${app.title}*\n🔗 ${app.url}\n`;
+        }
+        await reply(text);
+      } else {
+        await reply('❌ No APKs found.');
+      }
+    } catch (e) {
+      await reply('❌ APK search error: ' + e.message);
+    }
+  }
+};
+
+const screenshot = {
+  cat: 'Tools', desc: 'Capture web page screenshot: .screenshot <url>',
+  run: async ({ args, reply, sock, m }) => {
+    const url = args[0];
+    if (!url || !/^https?:\/\//i.test(url)) return reply('_Provide a valid URL! Example: .screenshot https://google.com_');
+    await reply('📸 Capturing screenshot...');
+    try {
+      const ssUrl = `https://api-abztech.apps.mistral.run/tools/screenshot?url=${encodeURIComponent(url)}`;
+      const r = await fetch(ssUrl);
+      if (!r.ok) throw new Error('Screenshot API failed ' + r.status);
+      const imgBuffer = Buffer.from(await r.arrayBuffer());
+      if (imgBuffer.length < 5000) throw new Error('Screenshot too small.');
+      if (sock && sock.sendMessage) {
+        await sock.sendMessage(m.key.remoteJid, { image: imgBuffer, caption: `📸 Screenshot of ${url}` }, { quoted: m });
+      }
+    } catch (e) {
+      await reply('❌ Screenshot failed: ' + e.message);
+    }
+  }
+};
+const ssweb = screenshot;
+
+const ttdnl = {
+  cat: 'Tools', desc: 'Download TikTok video: .tiktok <url>',
+  run: async ({ args, reply, sock, m }) => {
+    const url = args[0];
+    if (!url || !/^https?:\/\//i.test(url)) return reply('_Provide a TikTok URL! Example: .tiktok https://www.tiktok.com/..._');
+    await reply('⏳ Downloading TikTok video...');
+    try {
+      const res = await getJson(`https://api-abztech.apps.mistral.run/download/ttdnl?url=${encodeURIComponent(url)}`);
+      const dlUrl = res?.downloadUrl || res?.result?.download_url || res?.url;
+      if (res && res.status && dlUrl) {
+        const r = await fetch(dlUrl);
+        if (!r.ok) throw new Error('Download failed ' + r.status);
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (buf.length < 10000) throw new Error('File too small.');
+        if (sock && sock.sendMessage) {
+          await sock.sendMessage(m.key.remoteJid, { video: buf, caption: `✅ TikTok downloaded` }, { quoted: m });
+        }
+      } else {
+        await reply('❌ Could not download TikTok video.');
+      }
+    } catch (e) {
+      await reply('❌ TikTok download failed: ' + e.message);
+    }
+  }
+};
+const tiktok = ttdnl;
+
+const ytdl = {
+  cat: 'Tools', desc: 'Download YouTube video with quality: .ytdl <url>',
+  run: async ({ args, reply, sock, m }) => {
+    const url = args[0];
+    if (!url || !/^https?:\/\//i.test(url)) return reply('_Provide a YouTube URL! Example: .ytdl https://youtube.com/watch?v=..._');
+    await reply('⏳ Downloading YouTube video via ABZTECH API...');
+    try {
+      const res = await getJson(`https://api-abztech.apps.mistral.run/download/ytdl?url=${encodeURIComponent(url)}`);
+      const dlUrl = res?.downloadUrl || res?.result?.download_url || res?.url;
+      if (res && res.status && dlUrl) {
+        const r = await fetch(dlUrl);
+        if (!r.ok) throw new Error('Download failed ' + r.status);
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (buf.length < 10000) throw new Error('File too small.');
+        if (sock && sock.sendMessage) {
+          await sock.sendMessage(m.key.remoteJid, { video: buf, caption: `✅ YouTube video downloaded` }, { quoted: m });
+        }
+      } else {
+        await reply('❌ Could not download YouTube video.');
+      }
+    } catch (e) {
+      await reply('❌ YouTube video download failed: ' + e.message);
+    }
+  }
+};
+const ytvideo = ytdl;
+
 // ─────────────────────────── EXPORTS ───────────────────────────
 
 module.exports = {
   membertag, mtag, adminbadge,
   mtag, membertag,
   play, song,
+  chatgpt, gpt, gsearch, google, country, movie, apk, screenshot, ssweb, ttdnl, tiktok, ytdl, ytvideo,
   // Fun
   fact, wyr, pickupline, breakupline, quote, insult, joke, riddle, coinflip, dice,
   eightball, dare, truth, wouldyou, random_color, tongue, number_fact, catfact, dogfact,
