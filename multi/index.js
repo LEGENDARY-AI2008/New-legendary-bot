@@ -215,7 +215,7 @@ async function startSession(id) {
         }
         db(['SET', `msg:${m.key.id}`, JSON.stringify(m), 'EX', '86400']).catch(() => {});
 
-        const unwrapped = unwrapMessage(m.message);
+        const unwrapped = unwrapMessage(m.message || {});
         const isVO = !!(
           m.message?.viewOnceMessage ||
           m.message?.viewOnceMessageV2 ||
