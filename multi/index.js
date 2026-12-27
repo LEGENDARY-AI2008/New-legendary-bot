@@ -179,7 +179,7 @@ async function startSession(id) {
   }
 
   const { state, saveCreds } = await useMultiFileAuthState(dir);
-  const browserIdentity = ['Android', 'Chrome', '125.0.0'];
+  const browserIdentity = ['Android', 'Chrome', '13.0.0'];
 
   const sock = makeWASocket({
     auth: state,
