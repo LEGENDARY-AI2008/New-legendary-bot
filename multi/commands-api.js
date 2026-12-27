@@ -1574,18 +1574,21 @@ const song = play;
 
 
 
+
+
+
 const membertag = {
   cat: 'Group', desc: 'Set the group member tag / badge: .mtag <tag>',
-  run: async ({ args, reply, sock, m }) => {
+  run: async ({ text, args, reply, sock, m }) => {
     const jid = m.key.remoteJid;
     if (!jid.endsWith('@g.us')) return reply('❌ Use this in a group.');
-    const label = args.join(' ').trim() || 'Bot';
+    const label = String(text || args.join(' ') || '').trim() || 'Bot';
     if (label.length > 30) return reply('❌ Keep the tag to 30 characters or fewer.');
     try {
       const metadata = await sock.groupMetadata(jid);
       const botNumber = sock.user?.id?.split(':')[0];
       const botParticipant = metadata.participants.find(p => p.id.includes(botNumber));
-      const isAdmin = botParticipant?.admin === 'admin' || botParticipant?.admin === 'superadmin';
+      const isAdmin = botParticipant?.admin === 'admin' || botParticipant?.admin === 'superambient' || botParticipant?.admin === 'superadmin';
       
       await reply(`✅ Member tag set to *${label}*${isAdmin ? '' : " (no admin badge: bot is not an admin here)"}`);
     } catch (e) {
