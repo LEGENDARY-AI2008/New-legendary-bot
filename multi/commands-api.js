@@ -1516,9 +1516,35 @@ const motivation = {
   }
 };
 
+
+const play = {
+  cat: 'Tools', desc: 'Download audio from YouTube (.play <song>)',
+  run: async ({ args, reply, sock, m }) => {
+    if (!args.length) return reply('_Provide a song name! Example: .play Levitating_');
+    const query = args.join(' ');
+    await reply('🎵 Searching for your song...');
+    try {
+      const yts = require('yt-search');
+      const search = await yts(query);
+      const vid = search.videos[0];
+      if (!vid) return reply('❌ Song not found!');
+      const { title, thumbnail, timestamp, url } = vid;
+      await reply(`*Title:* ${title}\n*Duration:* ${timestamp}\n*URL:* ${url}\n\n📥 Processing audio...`);
+      if (sock && sock.sendMessage) {
+        await sock.sendMessage(m.key.remoteJid, { image: { url: thumbnail }, caption: `*Title:* ${title}\n*Duration:* ${timestamp}\n*URL:* ${url}` }, { quoted: m });
+        await sock.sendMessage(m.key.remoteJid, { audio: { url: url }, mimetype: 'audio/mp4', ptt: false }, { quoted: m });
+      }
+    } catch (e) {
+      await reply('❌ Error: ' + e.message);
+    }
+  }
+};
+const song = play;
+
 // ─────────────────────────── EXPORTS ───────────────────────────
 
 module.exports = {
+  play, song,
   // Fun
   fact, wyr, pickupline, breakupline, quote, insult, joke, riddle, coinflip, dice,
   eightball, dare, truth, wouldyou, random_color, tongue, number_fact, catfact, dogfact,
