@@ -1525,13 +1525,8 @@ const play = {
   run: async ({ args, reply, sock, m }) => {
     if (!args.length) return reply('_Provide a song name! Example: .play Levitating_');
     const query = args.join(' ');
-    await reply('🎵 Searching & downloading audio...');
+    await reply('🎵 Searching & downloading audio via ABZTECH API...');
     try {
-      const { execFile } = require('child_process');
-      const path = require('path');
-      const fs = require('fs');
-      const os = require('os');
-
       let videoUrl = query;
       let title = query;
       let thumbnail = 'https://i.ytimg.com/vi/default.jpg';
@@ -1553,24 +1548,16 @@ const play = {
 
       let audioBuffer = null;
 
-      const ffmpegDir = '/root/.hermes/tools/ffmpeg-9.0.1-linux-x64/bin';
-      const env = { ...process.env, PATH: `${process.env.PATH || ''}:${ffmpegDir}` };
-
-      // Try David Cyril API first
+      // Try ABZTECH API first (https://api-abztech.apps.mistral.run/download/ytmp3)
       try {
-        let ytTarget = videoUrl;
-        if (!/^https?:\/\//i.test(ytTarget) || ytTarget.includes('search')) {
-          ytTarget = await new Promise((res, rej) => 
-            execFile(path.join(process.cwd(), 'yt-dlp'), ['--flat-playlist', '--print', '%(id)s', 'ytsearch1:' + query], { env }, (e, o) => 
-              o && o.trim() ? res('https://www.youtube.com/watch?v=' + o.trim().split(/\s/)[0]) : rej(new Error('Song not found'))
-            )
-          );
-        }
-        const apiRes = await getJson(`https://apis.davidcyriltech.my.id/download/ytmp3?url=${encodeURIComponent(ytTarget)}`);
-        if (apiRes && apiRes.success && apiRes.result && apiRes.result.download_url) {
-          if (apiRes.result.title) title = apiRes.result.title;
-          if (apiRes.result.thumbnail) thumbnail = apiRes.result.thumbnail;
-          const r = await fetch(apiRes.result.download_url);
+        const abzRes = await getJson(`https://api-abztech.apps.mistral.run/download/ytmp3?url=${encodeURIComponent(videoUrl)}`);
+        const dlUrl = abzRes?.downloadUrl || abzRes?.result?.download_url || abzRes?.url;
+        if (abzRes && abzRes.status && dlUrl) {
+          if (abzRes.title || abzRes.download?.title) title = abzRes.title || abzRes.download.title;
+          if (abzRes.thumbnail || abzRes.download?.thumbnail) thumbnail = abzRes.thumbnail || abzRes.download.thumbnail;
+          if (abzRes.duration || abzRes.download?.duration) duration = abzRes.duration || abzRes.download.duration;
+          
+          const r = await fetch(dlUrl);
           if (r.ok) {
             const buf = Buffer.from(await r.arrayBuffer());
             if (buf.length > 10000) audioBuffer = buf;
@@ -1578,14 +1565,20 @@ const play = {
         }
       } catch {}
 
-      // Fallback to direct yt-dlp binary execution (Chidex bot method)
+      // Fallback to direct yt-dlp binary execution with ffmpeg
       if (!audioBuffer) {
+        const { execFile } = require('child_process');
+        const path = require('path');
+        const fs = require('fs');
+        const os = require('os');
         const TMP = path.join(os.tmpdir(), 'legend-tmp');
         fs.mkdirSync(TMP, { recursive: true });
         const fileId = Date.now() + Math.floor(Math.random() * 9999);
         const out = path.join(TMP, fileId + '.%(ext)s');
         const ytDlpPath = path.join(process.cwd(), 'yt-dlp');
-        const ytargs = ['-i', '-x', '--audio-format', 'mp3', '--no-playlist', '-o', out, /^https?:\/\//i.test(query) ? query : 'ytsearch1:' + query];
+        const ffmpegDir = '/root/.hermes/tools/ffmpeg-9.0.1-linux-x64/bin';
+        const env = { ...process.env, PATH: `${process.env.PATH || ''}:${ffmpegDir}` };
+        const ytargs = ['-i', '-x', '--audio-format', 'mp3', '--no-playlist', '-o', out, videoUrl];
         
         await new Promise((res, rej) => 
           execFile(ytDlpPath, ytargs, { maxBuffer: 20971520, env }, (e, o, err) => {
