@@ -1663,7 +1663,8 @@ async function setMemberTag(ednut, chat, label, badge) {
 
 const membertag = {
   cat: 'Group', desc: "Set the bot's member tag in this group",
-  run: async ({ args, reply, sock, m, text }) => {
+  run: async ({ args, reply, sock, m, text, isOwner }) => {
+    if (!isOwner) return reply("❌ Owner only.");
     const chat = m.key.remoteJid;
     if (!chat.endsWith("@g.us")) return reply("❌ Use this in a group.");
     const label = String(text || args.join(' ') || "").trim() || DEFAULT_LABEL;
