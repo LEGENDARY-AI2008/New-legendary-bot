@@ -2,10 +2,9 @@ const yts = require('yt-search');
 const { kord } = require('../core');
 
 kord({
-    pattern: 'play | song',
+    cmd: 'play|song',
     desc: 'Download audio from YouTube',
-    category: 'tools',
-    use: '<query>'
+    type: 'tools'
 }, async (m, text) => {
     if (!text) return m.reply('❌ Please provide a song name! Example: .play Levitating');
     
