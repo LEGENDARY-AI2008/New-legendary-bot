@@ -1863,6 +1863,89 @@ const ytdl = {
 };
 const ytvideo = ytdl;
 
+const notegpt = {
+  cat: 'AI', desc: 'Ask NoteGPT AI: .notegpt <question>',
+  run: async ({ args, reply }) => {
+    if (!args.length) return reply('_Provide a prompt! Example: .notegpt Explain black holes_');
+    try {
+      const res = await getJson(`https://api-abztech.apps.mistral.run/ai/notegpt?q=${encodeURIComponent(args.join(' '))}`);
+      if (res && res.status && res.answer) {
+        await reply(`🤖 *NoteGPT AI*\n\n${res.answer}`);
+      } else {
+        await reply('❌ NoteGPT returned no answer.');
+      }
+    } catch (e) {
+      await reply('❌ NoteGPT error: ' + e.message);
+    }
+  }
+};
+
+const copilot = {
+  cat: 'Search', desc: 'Query Bing Copilot AI: .copilot <query>',
+  run: async ({ args, reply }) => {
+    if (!args.length) return reply('_Provide a query! Example: .copilot Best JavaScript frameworks 2026_');
+    try {
+      const res = await getJson(`https://api-abztech.apps.mistral.run/search/bingcopilot?q=${encodeURIComponent(args.join(' '))}`);
+      if (res && res.status && res.answer) {
+        let text = `🤖 *Bing Copilot AI*\n\n${res.answer}`;
+        if (res.web_results && res.web_results.length) {
+          text += `\n\n🔗 *Sources:*\n` + res.web_results.slice(0, 3).map(w => `• [${w.title}](${w.url})`).join('\n');
+        }
+        await reply(text);
+      } else {
+        await reply('❌ Copilot returned no answer.');
+      }
+    } catch (e) {
+      await reply('❌ Copilot error: ' + e.message);
+    }
+  }
+};
+const bing = copilot;
+
+const ephoto = {
+  cat: 'Tools', desc: 'Generate 3D text graphics: .ephoto <effect> | <text>\nEffects: golden, fire, shadow, flower, chrome, ice, metal, smoke',
+  run: async ({ args, reply, sock, m, text: fullText }) => {
+    const parts = (fullText || args.join(' ')).split('|').map(s => s.trim());
+    const effect = (parts[0] || 'golden').toLowerCase();
+    const text = parts[1] || args.slice(1).join(' ') || 'Legendary';
+    await reply(`✨ Generating 3D *${effect}* text for "${text}"...`);
+    try {
+      const res = await getJson(`https://api-abztech.apps.mistral.run/tools/ephoto?effect=${encodeURIComponent(effect)}&text=${encodeURIComponent(text)}`);
+      if (res && res.status && res.image_url) {
+        if (sock && sock.sendMessage) {
+          await sock.sendMessage(m.key.remoteJid, { image: { url: res.image_url }, caption: `✨ 3D Text Effect: *${effect}*` }, { quoted: m });
+        }
+      } else {
+        await reply('❌ Could not generate ephoto. Available effects: golden, fire, shadow, flower, chrome, ice, metal, smoke.');
+      }
+    } catch (e) {
+      await reply('❌ Ephoto error: ' + e.message);
+    }
+  }
+};
+const text3d = ephoto;
+
+const bbcnews = {
+  cat: 'Tools', desc: 'Get latest BBC News headlines: .news',
+  run: async ({ reply }) => {
+    try {
+      const res = await getJson('https://api-abztech.apps.mistral.run/tools/bbc');
+      if (res && res.status && res.results && res.results.length) {
+        let text = `📰 *BBC News Headlines*\n`;
+        for (const item of res.results.slice(0, 6)) {
+          text += `\n• *${item.title || item.headline}*\n🔗 ${item.url || ''}\n`;
+        }
+        await reply(text);
+      } else {
+        await reply('❌ Could not fetch BBC news.');
+      }
+    } catch (e) {
+      await reply('❌ BBC news error: ' + e.message);
+    }
+  }
+};
+const news = bbcnews;
+
 // ─────────────────────────── EXPORTS ───────────────────────────
 
 module.exports = {
@@ -1870,6 +1953,7 @@ module.exports = {
   mtag, membertag,
   play, song,
   chatgpt, gpt, gsearch, google, country, movie, apk, screenshot, ssweb, ttdnl, tiktok, ytdl, ytvideo,
+  notegpt, copilot, bing, ephoto, text3d, bbcnews, news,
   // Fun
   fact, wyr, pickupline, breakupline, quote, insult, joke, riddle, coinflip, dice,
   eightball, dare, truth, wouldyou, random_color, tongue, number_fact, catfact, dogfact,
