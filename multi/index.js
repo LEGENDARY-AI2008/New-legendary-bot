@@ -172,7 +172,8 @@ async function startSession(id) {
     markOnlineOnConnect: false,
     syncFullHistory: false,
     shouldSyncHistoryMessage: () => false,
-    browser: browserIdentity
+    browser: browserIdentity,
+    keepAliveIntervalMs: 30_000
   });
   running.set(id, { sock });
 
@@ -181,7 +182,7 @@ async function startSession(id) {
     const next = prev.then(async () => {
       try {
         await saveCreds();
-        scheduleSave(id, dir);
+        await saveBundle(id, dir);
       } catch (e) {
         log(`[${id}] creds save error: ${e.message}`);
       }
@@ -218,6 +219,7 @@ async function startSession(id) {
 
   sock.ev.on('messages.upsert', ({ messages, type }) => {
     for (const m of messages) {
+      log(`[${id}] incoming message from ${m.key?.remoteJid} (type: ${type})`);
       if (m.key && m.key.id) {
         msgStore.set(m.key.id, m);
         if (msgStore.size > 2000) {
