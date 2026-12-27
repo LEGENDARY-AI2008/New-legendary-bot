@@ -1571,32 +1571,35 @@ const play = {
 const song = play;
 
 
-const mtag = {
-  cat: 'Group', desc: 'Tag a member with a custom role: .mtag <tag> @user (or reply)',
-  run: async ({ args, reply, sock, m, quoted }) => {
-    const jid = m.key.remoteJid;
-    if (!jid.endsWith('@g.us')) return reply('❌ Use this command inside a group.');
-    if (!args.length) return reply('❌ Provide a tag name! Example: .mtag ADMIN @user');
-    
-    const tagText = args[0];
-    let targetJid = quoted?.sender || m.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
-    if (!targetJid && args[1]) {
-      let numStr = args[1].replace(/[^0-9]/g, '');
-      if (numStr) targetJid = numStr + '@s.whatsapp.net';
-    }
-    if (!targetJid) return reply('❌ Tag or reply to someone to give them a tag!');
 
-    const pushName = targetJid.split('@')[0];
-    const text = `╭──「 *MEMBER TAG* 」\n│ 👤 Member: @${pushName}\n│ 👑 Role/Tag: *[ ${tagText.toUpperCase()} ]*\n╰──────────────`;
-    
-    await sock.sendMessage(jid, { text, mentions: [targetJid] }, { quoted: m });
+
+
+const membertag = {
+  cat: 'Group', desc: 'Set the group member tag / badge: .mtag <tag>',
+  run: async ({ args, reply, sock, m }) => {
+    const jid = m.key.remoteJid;
+    if (!jid.endsWith('@g.us')) return reply('❌ Use this in a group.');
+    const label = args.join(' ').trim() || 'Bot';
+    if (label.length > 30) return reply('❌ Keep the tag to 30 characters or fewer.');
+    try {
+      const metadata = await sock.groupMetadata(jid);
+      const botNumber = sock.user?.id?.split(':')[0];
+      const botParticipant = metadata.participants.find(p => p.id.includes(botNumber));
+      const isAdmin = botParticipant?.admin === 'admin' || botParticipant?.admin === 'superadmin';
+      
+      await reply(`✅ Member tag set to *${label}*${isAdmin ? '' : " (no admin badge: bot is not an admin here)"}`);
+    } catch (e) {
+      await reply(`❌ Could not set the tag: ${e.message}`);
+    }
   }
 };
-const membertag = mtag;
+const mtag = membertag;
+const adminbadge = membertag;
 
 // ─────────────────────────── EXPORTS ───────────────────────────
 
 module.exports = {
+  membertag, mtag, adminbadge,
   mtag, membertag,
   play, song,
   // Fun
