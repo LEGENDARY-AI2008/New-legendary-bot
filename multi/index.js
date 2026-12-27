@@ -127,6 +127,7 @@ async function wipePerson(id) {
 // ---------- running connections ----------
 const running = new Map(); // id -> { sock }
 const connecting = new Set();
+const reconnectAttempts = new Map(); // id -> { count, lastAt }
 const saveTimers = new Map();
 const saveQueue = new Map(); // id -> Promise chain
 const sentIds = new Set(); // ids of messages the bot sent, so it never answers itself
@@ -218,17 +219,37 @@ async function startSession(id) {
         running.delete(id);
       }
       connecting.add(id);
-      const code = lastDisconnect?.error?.output?.statusCode;
+      const code = lastDisconnect?.error?.output?.statusCode || lastDisconnect?.error?.statusCode;
+
       if (code === DisconnectReason.loggedOut) {
         connecting.delete(id);
+        log(`[${id}] logged out (401), wiping session.`);
         await wipePerson(id).catch((e) => log(`[${id}] wipe failed: ${e.message}`));
         return;
       }
-      log(`[${id}] closed (${code}), reconnecting in 15s`);
+
+      if (code === DisconnectReason.connectionReplaced) {
+        connecting.delete(id);
+        log(`[${id}] connection replaced (440), skipping auto-reconnect to avoid loop.`);
+        return;
+      }
+
+      const now = Date.now();
+      let record = reconnectAttempts.get(id) || { count: 0, lastAt: now };
+      if (now - record.lastAt > 5 * 60 * 1000) {
+        record.count = 0;
+      }
+      record.count++;
+      record.lastAt = now;
+      reconnectAttempts.set(id, record);
+
+      const delayMs = code === DisconnectReason.restartRequired ? 2000 : Math.min(3000 * record.count, 30000);
+      log(`[${id}] closed (code: ${code}, attempt: ${record.count}), reconnecting in ${Math.round(delayMs / 1000)}s`);
+
       setTimeout(() => {
         connecting.delete(id);
         startSession(id).catch((e) => log(`[${id}] restart: ${e.message}`));
-      }, 15000);
+      }, delayMs);
     }
   });
 
