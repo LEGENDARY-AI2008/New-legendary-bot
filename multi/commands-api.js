@@ -1527,42 +1527,40 @@ const play = {
     const query = args.join(' ');
     await reply('🎵 Searching & downloading audio...');
     try {
-      const yts = require('yt-search');
-      const search = await yts(query);
-      const vid = search.videos[0];
-      if (!vid) return reply('❌ Song not found!');
-      const { title, thumbnail, timestamp, url } = vid;
+      let videoUrl = query;
+      let title = query;
+      let thumbnail = 'https://i.ytimg.com/vi/default.jpg';
+      let duration = 'N/A';
+
+      if (!/^https?:\/\//i.test(query)) {
+        const yts = require('yt-search');
+        const search = await yts(query);
+        const vid = search.videos[0];
+        if (!vid) return reply('❌ Song not found!');
+        videoUrl = vid.url;
+        title = vid.title;
+        thumbnail = vid.thumbnail;
+        duration = vid.timestamp;
+      }
+
+      const apiRes = await getJson(`https://apis.davidcyriltech.my.id/download/ytmp3?url=${encodeURIComponent(videoUrl)}`);
+      if (!apiRes || !apiRes.success || !apiRes.result || !apiRes.result.download_url) {
+        throw new Error('API failed to generate download link.');
+      }
       
-      const fs = require('fs');
-      const path = require('path');
-      const os = require('os');
-      const { execFile } = require('child_process');
-      
-      const tmpDir = os.tmpdir();
-      const id = Date.now() + Math.floor(Math.random() * 9999);
-      const out = path.join(tmpDir, id + '.%(ext)s');
-      const ytDlpPath = path.resolve(__dirname, '../yt-dlp');
-      
-      const argsDlp = ['-i', '-x', '--audio-format', 'mp3', '--no-playlist', '-o', out, url];
-      
-      await new Promise((resolve, reject) => {
-        execFile(ytDlpPath, argsDlp, { maxBuffer: 20971520 }, (err, stdout, stderr) => {
-          if (err) return reject(new Error(stderr || err.message));
-          resolve(stdout);
-        });
-      });
-      
-      const files = fs.readdirSync(tmpDir);
-      const f = files.find(x => x.startsWith(id + '.'));
-      if (!f) throw new Error('Downloaded audio file not found.');
-      const fullPath = path.join(tmpDir, f);
-      const audioBuffer = fs.readFileSync(fullPath);
-      
+      const dlUrl = apiRes.result.download_url;
+      if (apiRes.result.title) title = apiRes.result.title;
+      if (apiRes.result.thumbnail) thumbnail = apiRes.result.thumbnail;
+
+      const r = await fetch(dlUrl);
+      if (!r.ok) throw new Error('File download failed ' + r.status);
+      const audioBuffer = Buffer.from(await r.arrayBuffer());
+      if (audioBuffer.length < 10000) throw new Error('Downloaded audio file too small.');
+
       if (sock && sock.sendMessage) {
-        await sock.sendMessage(m.key.remoteJid, { image: { url: thumbnail }, caption: `*Title:* ${title}\n*Duration:* ${timestamp}\n*URL:* ${url}` }, { quoted: m });
+        await sock.sendMessage(m.key.remoteJid, { image: { url: thumbnail }, caption: `*Title:* ${title}\n*Duration:* ${duration}\n*URL:* ${videoUrl}` }, { quoted: m });
         await sock.sendMessage(m.key.remoteJid, { audio: audioBuffer, mimetype: 'audio/mpeg', ptt: false }, { quoted: m });
       }
-      try { fs.unlinkSync(fullPath); } catch {}
     } catch (e) {
       await reply('❌ Download failed: ' + e.message);
     }
