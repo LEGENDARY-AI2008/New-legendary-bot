@@ -4,7 +4,7 @@ const { kord } = require('../core');
 kord({
     pattern: 'play | song',
     desc: 'Download audio from YouTube',
-    category: 'downloader',
+    category: 'tools',
     use: '<query>'
 }, async (m, text) => {
     if (!text) return m.reply('❌ Please provide a song name! Example: .play Levitating');
