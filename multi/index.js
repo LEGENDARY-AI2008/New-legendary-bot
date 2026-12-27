@@ -126,6 +126,7 @@ async function wipePerson(id) {
 
 // ---------- running connections ----------
 const running = new Map(); // id -> { sock }
+const connecting = new Set();
 const saveTimers = new Map();
 const saveQueue = new Map(); // id -> Promise chain
 const sentIds = new Set(); // ids of messages the bot sent, so it never answers itself
@@ -146,9 +147,13 @@ async function saveBundle(id, dir) {
 }
 
 async function startSession(id) {
-  if (running.has(id)) return;
+  if (running.has(id) || connecting.has(id)) return;
+  connecting.add(id);
   const bundle = await getBundle(id);
-  if (!bundle) return;
+  if (!bundle) {
+    connecting.delete(id);
+    return;
+  }
 
   const dir = path.join(os.tmpdir(), 'legend-sessions', id);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -187,6 +192,7 @@ async function startSession(id) {
   sock.ev.on('connection.update', async (update) => {
     const { connection, lastDisconnect } = update;
     if (connection === 'open') {
+      connecting.delete(id);
       log(`[${id}] connected`);
       onOpen(id, sock).catch((e) => log(`[${id}] onOpen: ${e.message}`));
     }
@@ -195,13 +201,18 @@ async function startSession(id) {
         try { running.get(id).sock.end(undefined); } catch {}
         running.delete(id);
       }
+      connecting.add(id);
       const code = lastDisconnect?.error?.output?.statusCode;
       if (code === DisconnectReason.loggedOut) {
+        connecting.delete(id);
         await wipePerson(id).catch((e) => log(`[${id}] wipe failed: ${e.message}`));
         return;
       }
       log(`[${id}] closed (${code}), reconnecting in 15s`);
-      setTimeout(() => startSession(id).catch((e) => log(`[${id}] restart: ${e.message}`)), 15000);
+      setTimeout(() => {
+        connecting.delete(id);
+        startSession(id).catch((e) => log(`[${id}] restart: ${e.message}`));
+      }, 15000);
     }
   });
 
@@ -709,7 +720,9 @@ async function syncSessions() {
       }
     }
     for (const id of ids) {
-      if (!running.has(id)) startSession(id).catch((e) => log(`[${id}] start failed: ${e.message}`));
+      if (!running.has(id) && !connecting.has(id)) {
+        startSession(id).catch((e) => log(`[${id}] start failed: ${e.message}`));
+      }
     }
     db(['SET', 'stats:live', String(running.size), 'EX', '120']).catch(() => {});
   } catch (e) {
