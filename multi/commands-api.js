@@ -1541,7 +1541,7 @@ const play = {
       const tmpDir = os.tmpdir();
       const id = Date.now() + Math.floor(Math.random() * 9999);
       const out = path.join(tmpDir, id + '.%(ext)s');
-      const ytDlpPath = path.join(__dirname, '..', 'yt-dlp');
+      const ytDlpPath = fs.existsSync(path.join(process.cwd(), 'yt-dlp')) ? path.join(process.cwd(), 'yt-dlp') : 'yt-dlp';
       
       const argsDlp = ['-i', '-x', '--audio-format', 'mp3', '--no-playlist', '-o', out, url];
       
