@@ -138,9 +138,16 @@ function scheduleSave(id, dir) {
 }
 
 async function saveBundle(id, dir) {
+  if (!fs.existsSync(dir)) return;
   const files = {};
   for (const name of fs.readdirSync(dir)) {
-    if (/^[\w.\-]+\.json$/.test(name)) files[name] = fs.readFileSync(path.join(dir, name), 'utf-8');
+    if (/^[\w.\-]+\.json$/.test(name)) {
+      try {
+        files[name] = fs.readFileSync(path.join(dir, name), 'utf-8');
+      } catch (e) {
+        log(`[${id}] saveBundle read error for ${name}: ${e.message}`);
+      }
+    }
   }
   if (!files['creds.json']) return;
   await db(['SET', `sess:${id}`, JSON.stringify({ v: 2, files })]);
@@ -156,10 +163,18 @@ async function startSession(id) {
   }
 
   const dir = path.join(os.tmpdir(), 'legend-sessions', id);
-  fs.rmSync(dir, { recursive: true, force: true });
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch {}
   fs.mkdirSync(dir, { recursive: true });
-  for (const [name, content] of Object.entries(bundle.files)) {
-    fs.writeFileSync(path.join(dir, name), content);
+  if (bundle && bundle.files) {
+    for (const [name, content] of Object.entries(bundle.files)) {
+      try {
+        fs.writeFileSync(path.join(dir, name), content);
+      } catch (e) {
+        log(`[${id}] startSession write error for ${name}: ${e.message}`);
+      }
+    }
   }
 
   const { state, saveCreds } = await useMultiFileAuthState(dir);
@@ -651,6 +666,7 @@ function bufferReviver(key, value) {
 async function handleMessage(id, sock, m) {
   if (!m.message) return;
   const text = getText(m).trim();
+  const sender = m.key.participant || m.key.remoteJid;
 
   // Antilink runs on every group message, command or not — a shared link isn't ".command"-shaped.
   if (text && (await moderation.guardAgainstLinks({ sock, m, text, db }))) return;
@@ -658,24 +674,37 @@ async function handleMessage(id, sock, m) {
   if (!text.startsWith(PREFIX)) return;
   const [rawName, ...args] = text.slice(PREFIX.length).split(/\s+/);
   const name = (rawName || '').toLowerCase();
+  log(`[${id}] command match: "${name}" from ${sender} (text: "${text}")`);
+
   const cmd = builtins[name] || remoteCommands[name];
-  if (!cmd) return;
+  if (!cmd) {
+    log(`[${id}] command not found: "${name}" from ${sender}`);
+    return;
+  }
   // Private mode: only the owner's own number (or a granted sudo number) gets replies.
   if (name !== 'mode' && !m.key.fromMe && (await getMode(id)) === 'private') {
-    const sender = m.key.participant || m.key.remoteJid;
-    if (!(await sudoMod.isSudo({ db, id, jid: sender }))) return;
+    if (!(await sudoMod.isSudo({ db, id, jid: sender }))) {
+      log(`[${id}] private mode block: sender ${sender} not sudo/owner for command "${name}"`);
+      return;
+    }
   }
   countCommand(name);
   const chat = m.key.remoteJid;
   const reply = async (t, opts = {}) => {
     const { mentions, ...sendOpts } = opts;
     const content = mentions ? { text: t, mentions } : { text: t };
-    const sent = await sock.sendMessage(chat, content, { quoted: m, ...sendOpts });
-    if (sent?.key?.id) {
-      sentIds.add(sent.key.id);
-      if (sentIds.size > 5000) sentIds.clear();
+    try {
+      const sent = await sock.sendMessage(chat, content, { quoted: m, ...sendOpts });
+      if (sent?.key?.id) {
+        sentIds.add(sent.key.id);
+        if (sentIds.size > 5000) sentIds.clear();
+      }
+      log(`[${id}] reply sent successfully for cmd "${name}" to ${chat}`);
+      return sent;
+    } catch (err) {
+      log(`[${id}] reply error for cmd "${name}" to ${chat}: ${err.message}`);
+      throw err;
     }
-    return sent;
   };
   // Extract quoted message (for commands like .toimg / .kick on a reply) and any @mentions.
   let innerMsg = m?.message || {};
@@ -700,12 +729,18 @@ async function handleMessage(id, sock, m) {
     ? (stored || { message: ctxInfo.quotedMessage, key: { remoteJid: chat, id: ctxInfo.stanzaId, participant: ctxInfo.participant } })
     : null;
   const mentioned = ctxInfo?.mentionedJid || [];
-  const isOwner = m.key.fromMe || (await sudoMod.isSudo({ db, id, jid: m.key.participant || m.key.remoteJid }));
+  const isOwner = m.key.fromMe || (await sudoMod.isSudo({ db, id, jid: sender }));
   try {
+    log(`[${id}] executing command: "${name}"`);
     await cmd.run({ id, sock, m, args, text, reply, quoted: quotedMsg, mentioned, downloadContent: downloadContentFromMessage, db, isOwner });
+    log(`[${id}] command executed successfully: "${name}"`);
   } catch (e) {
-    log(`cmd ${name} error:`, e.message);
-    await reply('❌ An error occurred while executing this command.');
+    log(`[${id}] cmd ${name} error: ${e.message} (stack: ${e.stack})`);
+    try {
+      await reply('❌ An error occurred while executing this command.');
+    } catch (replyErr) {
+      log(`[${id}] failed to send error reply for cmd ${name}: ${replyErr.message}`);
+    }
   }
 }
 
