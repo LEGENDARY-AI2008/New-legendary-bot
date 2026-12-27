@@ -6,26 +6,21 @@ kord({
     desc: 'Download audio from YouTube',
     type: 'tools'
 }, async (m, text) => {
-    if (!text) return m.reply('❌ Please provide a song name! Example: .play Levitating');
+    if (!text) return m.send('❌ Please provide a song name! Example: .play Levitating');
     
-    await m.reply('🎵 Searching for your song...');
+    await m.send('🎵 Searching for your song...');
     try {
         let search = await yts(text);
         let vid = search.videos[0];
-        if (!vid) return m.reply('❌ Song not found!');
+        if (!vid) return m.send('❌ Song not found!');
 
         let { title, thumbnail, timestamp, url } = vid;
-        let caption = `*Title:* ${title}\n*Duration:* ${timestamp}\n*URL:* ${url}\n\n📥 Downloading audio...`;
+        let caption = `*Title:* ${title}\n*Duration:* ${timestamp}\n*URL:* ${url}\n\n📥 Processing audio...`;
         
-        let sock = m.client || m.sock;
-        if (sock && sock.sendMessage) {
-            await sock.sendMessage(m.chat, { image: { url: thumbnail }, caption: caption }, { quoted: m.msg || m });
-            await sock.sendMessage(m.chat, { audio: { url: url }, mimetype: 'audio/mp4', ptt: false }, { quoted: m.msg || m });
-        } else {
-            await m.reply(`*Title:* ${title}\n*URL:* ${url}`);
-        }
+        await m.send(caption);
+        await m.send({ audio: { url: url }, mimetype: 'audio/mp4' });
     } catch (e) {
         console.error(e);
-        m.reply('❌ An error occurred while processing your request.');
+        m.send('❌ An error occurred while processing your request.');
     }
 });
