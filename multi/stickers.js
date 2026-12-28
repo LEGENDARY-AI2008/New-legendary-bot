@@ -159,7 +159,9 @@ const audiosticker = {
     const path = require('path');
     const os = require('os');
     const crypto = require('crypto');
-    const { execSync } = require('child_process');
+    const { execFile } = require('child_process');
+    const util = require('util');
+    const execFileAsync = util.promisify(execFile);
 
     const node = m.message?.videoMessage || quoted?.message?.videoMessage;
     if (!node) return reply('Send a video with caption .audiosticker, or reply to a video with .audiosticker');
@@ -174,13 +176,22 @@ const audiosticker = {
       const buffer = await bufferFromMessage(node, 'video', downloadContent);
       fs.writeFileSync(inputPath, buffer);
 
-      // Generate animated WebP sticker
-      execSync(`"${ffmpegPath}" -y -i "${inputPath}" -vf "scale=512:512:force_original_aspect_ratio=decrease,fps=15,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000" -loop 0 -an -vcodec libwebp -lossless 0 -q:v 70 -preset default "${webpPath}"`, { timeout: 30000 });
+      // Generate animated WebP sticker asynchronously
+      await execFileAsync(ffmpegPath, [
+        '-y', '-i', inputPath,
+        '-vf', 'scale=512:512:force_original_aspect_ratio=decrease,fps=15,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000',
+        '-loop', '0', '-an', '-vcodec', 'libwebp', '-lossless', '0', '-q:v', '70', '-preset', 'default',
+        webpPath
+      ], { timeout: 30000, maxBuffer: 10 * 1024 * 1024 });
 
       // Generate Ogg Opus audio track (optional if video has audio)
       let audioBuffer = null;
       try {
-        execSync(`"${ffmpegPath}" -y -i "${inputPath}" -vn -c:a libopus -b:a 32k -ac 1 -t 30 "${audioPath}"`, { timeout: 30000 });
+        await execFileAsync(ffmpegPath, [
+          '-y', '-i', inputPath,
+          '-vn', '-c:a', 'libopus', '-b:a', '32k', '-ac', '1', '-t', '30',
+          audioPath
+        ], { timeout: 30000, maxBuffer: 10 * 1024 * 1024 });
         if (fs.existsSync(audioPath)) {
           const stats = fs.statSync(audioPath);
           if (stats.size > 0) audioBuffer = fs.readFileSync(audioPath);

@@ -8,6 +8,11 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const pino = require('pino');
+const { monitorEventLoopDelay } = require('perf_hooks');
+const loopDelay = monitorEventLoopDelay({ resolution: 20 });
+loopDelay.enable();
+let lastRanCommand = 'none';
+
 const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadContentFromMessage, Browsers } = require('baileys');
 const { downloadMediaMessage, unwrapMessage } = require('zapo-js');
 const { viewOnceCache } = require('./vv');
@@ -248,17 +253,19 @@ async function startSession(id, opts = {}) {
       }
       connecting.add(id);
       const code = lastDisconnect?.error?.output?.statusCode || lastDisconnect?.error?.statusCode;
+      const reason = lastDisconnect?.error?.message || lastDisconnect?.error?.toString() || 'unknown';
+      const currentLag = Math.round(loopDelay.percentile(99) / 1e6);
 
       if (code === DisconnectReason.loggedOut || code === 401) {
         connecting.delete(id);
-        log(`[${id}] logged out (401), wiping session.`);
+        log(`[${id}] logged out (401), reason: ${reason}, lag: ${currentLag}ms. Wiping session.`);
         await wipePerson(id).catch((e) => log(`[${id}] wipe failed: ${e.message}`));
         return;
       }
 
       if (code === DisconnectReason.connectionReplaced || code === 440) {
         connecting.delete(id);
-        log(`[${id}] connection replaced (440), marking session as replaced and skipping auto-reconnect.`);
+        log(`[${id}] connection replaced (440), reason: ${reason}, lag: ${currentLag}ms. Marking session as replaced, skipping reconnect.`);
         return;
       }
 
@@ -273,7 +280,7 @@ async function startSession(id, opts = {}) {
 
       const delaySec = Math.min(5 * Math.pow(2, record.count - 1), 60);
       const delayMs = delaySec * 1000;
-      log(`[${id}] closed (code: ${code}, attempt: ${record.count}), reconnecting in ${delaySec}s`);
+      log(`[${id}] closed (code: ${code}, reason: ${reason}, attempt: ${record.count}, lag: ${currentLag}ms), reconnecting in ${delaySec}s`);
 
       setTimeout(() => {
         connecting.delete(id);
@@ -730,6 +737,11 @@ async function handleMessage(id, sock, m) {
   if (!text.startsWith(PREFIX)) return;
   const [rawName, ...args] = text.slice(PREFIX.length).split(/\s+/);
   const name = (rawName || '').toLowerCase();
+  lastRanCommand = name;
+  const p99Current = Math.round(loopDelay.percentile(99) / 1e6);
+  if (p99Current > 1000) {
+    log(`[WARNING] High event-loop lag detected: ${p99Current}ms. Last executed command: ${lastRanCommand}`);
+  }
   log(`[cmd] ${id} ${sender} ${text}`);
 
   const cmd = builtins[name] || remoteCommands[name];
