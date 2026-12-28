@@ -1949,42 +1949,27 @@ const news = bbcnews;
 
 const pairCmd = {
   cat: 'Tools', desc: 'Generate WhatsApp pairing code: .pair <phone number>',
-  run: async ({ args, reply, sock, m }) => {
+  run: async ({ args, reply }) => {
     let number = args.join('').replace(/[^0-9]/g, '');
     if (!number) return reply('_*𝌫 Provide a valid phone number! Example: .pair 2348103084876*_');
     await reply(`⏳ *Generating pairing code for +${number}*...`);
     try {
-      const { default: makeWASocket, useMultiFileAuthState } = require('baileys');
-      const pino = require('pino');
-      const path = require('path');
-      const fs = require('fs');
-      const os = require('os');
-      const crypto = require('crypto');
-
-      const reqId = crypto.randomBytes(8).toString('hex');
-      const authDir = path.join(os.tmpdir(), 'legend-pair', reqId);
-      fs.mkdirSync(authDir, { recursive: true });
-
-      const { state, saveCreds } = await useMultiFileAuthState(authDir);
-      const tempSock = makeWASocket({
-        auth: state,
-        logger: pino({ level: 'silent' }),
-        printQRInTerminal: false,
-        browser: ['Ubuntu', 'Chrome', '22.0.04']
+      const res = await fetch('https://legendary-pairing-production.up.railway.app/pair', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ number })
       });
-      tempSock.ev.on('creds.update', saveCreds);
-
-      await new Promise(r => setTimeout(r, 2500));
-      const code = await tempSock.requestPairingCode(number);
-      const formattedCode = code?.match(/.{1,4}/g)?.join('-') || code;
-
-      try { tempSock.end(undefined); } catch {}
-      try { fs.rmSync(authDir, { recursive: true, force: true }); } catch {}
+      const data = await res.json();
+      if (!res.ok || !data.code) {
+        throw new Error(data.error || 'Failed to generate code from server.');
+      }
+      const code = data.code;
+      const formattedCode = code.match(/.{1,4}/g)?.join('-') || code;
 
       const pingBox = `┏━━━ ❏ *LËGĒNDÃRY PAIRING* ❏ ━━━┓\n` +
                       `┃ 📱 *Number:* +${number}\n` +
                       `┃ 🔑 *Code:* \`${formattedCode}\`\n` +
-                      `┃ 🔗 *Pairing Site:* ${PAIRING_SITE}\n` +
+                      `┃ 🔗 *Pairing Site:* https://legendary-pairing-production.up.railway.app\n` +
                       `┗━━━━━━━━━━━━━━━━━━━━━━━━┛\n\n` +
                       `_ℹ️ Enter this code in WhatsApp -> Linked Devices -> Link with phone number instead._`;
       
