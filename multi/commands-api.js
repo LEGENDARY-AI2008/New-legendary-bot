@@ -2161,6 +2161,41 @@ const getPp = {
   }
 };
 
+const reportGroupCmd = {
+  cat: 'Group', desc: 'Report current WhatsApp group: .reportgroup',
+  run: async ({ m, sock, reply }) => {
+    const chat = m.key.remoteJid;
+    if (!chat.endsWith('@g.us')) return reply('❌ Use this command inside a group.');
+    await reply('⏳ Reporting group...');
+    try {
+      await sock.query({
+        tag: 'iq',
+        attrs: {
+          to: chat,
+          type: 'set',
+          xmlns: 'action'
+        },
+        content: [
+          {
+            tag: 'report',
+            attrs: {}
+          }
+        ]
+      });
+      await reply('✅ Group reported successfully to WhatsApp.');
+    } catch (e) {
+      try {
+        await sock.chatModify({ report: true }, chat);
+        await reply('✅ Group reported successfully.');
+      } catch (err) {
+        await reply('❌ Failed to report group: ' + (err.message || e.message));
+      }
+    }
+  }
+};
+const reportgroup = reportGroupCmd;
+const report = reportGroupCmd;
+
 // ─────────────────────────── EXPORTS ───────────────────────────
 
 module.exports = {
@@ -2169,7 +2204,7 @@ module.exports = {
   play, song,
   chatgpt, gpt, gsearch, google, country, movie, apk, screenshot, ssweb, ttdnl, tiktok, ytdl, ytvideo,
   notegpt, copilot, bing, ephoto, text3d, bbcnews, news,
-  pair, pairCmd, deleteMsg, del, dlt, jidCmd, archiveChat, unarchiveChat, clearChat, pinChat, unpinChat, blockUser, unblockUser, blockList, setName, setBio, bio, getPp,
+  pair, pairCmd, deleteMsg, del, dlt, jidCmd, archiveChat, unarchiveChat, clearChat, pinChat, unpinChat, blockUser, unblockUser, blockList, setName, setBio, bio, getPp, reportgroup, report,
   // Fun
   fact, wyr, pickupline, breakupline, quote, insult, joke, riddle, coinflip, dice,
   eightball, dare, truth, wouldyou, random_color, tongue, number_fact, catfact, dogfact,
