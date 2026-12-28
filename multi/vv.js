@@ -50,9 +50,11 @@ module.exports = {
         const mediaType = typeKey.replace('Message', '');
 
         let buffer = null;
+        let lastError = null;
         try {
           buffer = await downloadMediaMessage(unwrapped);
         } catch (e) {
+          lastError = e;
           // Xlicon fallback engine using downloadContentFromMessage with mediaKey
           if (mediaObj && mediaObj.mediaKey && (mediaObj.directPath || mediaObj.url)) {
             try {
@@ -60,12 +62,15 @@ module.exports = {
               const chunks = [];
               for await (const chunk of stream) chunks.push(chunk);
               buffer = Buffer.concat(chunks);
-            } catch {}
+            } catch (fallbackErr) {
+              lastError = fallbackErr;
+            }
           }
         }
 
         if (!buffer || !Buffer.isBuffer(buffer)) {
-          return reply('_*𝌫 Viewonce not available on this device*_');
+          const errMsg = lastError?.message || 'Viewonce not available on this device';
+          return reply(`_*𝌫 VV Error: ${errMsg}*_`);
         }
 
         if (mediaObj && mediaObj.viewOnce) delete mediaObj.viewOnce;
@@ -80,7 +85,7 @@ module.exports = {
         }, { quoted: m });
       } catch (err) {
         console.error('VV engine error:', err);
-        return reply('_*𝌫 Viewonce not available on this device*_');
+        return reply(`_*𝌫 VV Error: ${err.message || err}*_`);
       } finally {
         if (tmpFile) {
           setTimeout(() => { try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch {} }, 5000);
