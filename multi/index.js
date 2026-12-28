@@ -383,17 +383,17 @@ async function startSession(id, opts = {}) {
   sock.ev.on('messages.reaction', async (reactions) => {
     for (const r of reactions) {
       log(`[${id}] reaction event received: ${JSON.stringify(r)}`);
-      if (!r.reaction || !r.reaction.text || !r.reaction.key) continue;
+      if (!r.reaction || !r.reaction.text || !r.key) continue;
       const emoji = r.reaction.text;
-      const targetKey = r.reaction.key;
-      const reactorJid = r.key.participant || r.key.remoteJid;
+      const targetId = r.key.id;
+      const chatJid = r.key.remoteJid;
+      const reactorJid = r.key.participant || chatJid;
 
       try {
         const configuredEmoji = await db(['GET', `vvcmd_emoji:${id}`]);
         log(`[${id}] configured vvcmd emoji: ${configuredEmoji}, reacted emoji: ${emoji}`);
         if (!configuredEmoji || configuredEmoji !== emoji) continue;
 
-        const targetId = targetKey.id;
         log(`[${id}] target message id for reaction: ${targetId}`);
         let voData = viewOnceCache.get(targetId);
         if (!voData) {
@@ -439,7 +439,7 @@ async function startSession(id, opts = {}) {
           const ownerJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
           await sock.sendMessage(ownerJid, {
             [voData.type]: voData.buffer,
-            caption: `🔓 *VV Reaction Triggered (${emoji})*\nChat: ${targetKey.remoteJid}\nReacted by: @${reactorJid.split('@')[0]}\n${voData.caption || ''}`,
+            caption: `🔓 *VV Reaction Triggered (${emoji})*\nChat: ${chatJid}\nReacted by: @${reactorJid.split('@')[0]}\n${voData.caption || ''}`,
             mentions: [reactorJid]
           });
           log(`[${id}] SUCCESS: VV reaction ${emoji} triggered for message ${targetId}, forwarded to DM (${ownerJid}).`);
