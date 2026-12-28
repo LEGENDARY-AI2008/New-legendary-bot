@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const pino = require('pino');
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadContentFromMessage } = require('baileys');
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadContentFromMessage, Browsers } = require('baileys');
 const { downloadMediaMessage, unwrapMessage } = require('zapo-js');
 const { viewOnceCache } = require('./vv');
 
