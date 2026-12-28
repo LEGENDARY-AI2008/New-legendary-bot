@@ -208,4 +208,27 @@ const audiosticker = {
   }
 };
 
-module.exports = { sticker, toimg, ttp, audiosticker };
+const tovv = {
+  cat: 'Tools',
+  desc: 'Convert image or video to View-Once: send or reply to media with .tovv',
+  run: async ({ m, quoted, reply, downloadContent, sock, args }) => {
+    const node = m.message?.imageMessage || m.message?.videoMessage || quoted?.message?.imageMessage || quoted?.message?.videoMessage;
+    if (!node) return reply('❌ Reply to an image or video with .tovv');
+    try {
+      const type = (m.message?.imageMessage || quoted?.message?.imageMessage) ? 'image' : 'video';
+      const buffer = await bufferFromMessage(node, type, downloadContent);
+      const caption = args.join(' ') || node.caption || '';
+      
+      await sock.sendMessage(m.key.remoteJid, {
+        [type]: buffer,
+        caption,
+        viewOnce: true
+      }, { quoted: m });
+    } catch (e) {
+      await reply(`❌ Could not convert to view-once: ${e.message}`);
+    }
+  }
+};
+const toviewonce = tovv;
+
+module.exports = { sticker, toimg, ttp, audiosticker, tovv, toviewonce };
