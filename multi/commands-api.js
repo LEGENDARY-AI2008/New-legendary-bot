@@ -1976,10 +1976,13 @@ const pairCmd = {
 
       await new Promise(r => setTimeout(r, 2500));
       const code = await tempSock.requestPairingCode(number);
-      const formattedCode = code?.match(/.{1,4}/g)?.join('-') || code;
-
       try { tempSock.end(undefined); } catch {}
       try { fs.rmSync(authDir, { recursive: true, force: true }); } catch {}
+
+      if (!code) {
+        return reply(`❌ Pairing code could not be generated directly. Please use our official pairing site:\n\n🔗 ${PAIRING_SITE}`);
+      }
+      const formattedCode = code.match(/.{1,4}/g)?.join('-') || code;
 
       const pingBox = `┏━━━ ❏ *LËGĒNDÃRY PAIRING* ❏ ━━━┓\n` +
                       `┃ 📱 *Number:* +${number}\n` +
