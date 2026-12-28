@@ -14,14 +14,7 @@ function getOrInstallFfmpeg() {
       return staticPath;
     }
   } catch {}
-
-  const { execSync } = require('child_process');
-  try {
-    execSync('ffmpeg -version', { stdio: 'ignore' });
-    cachedFfmpegPath = 'ffmpeg';
-    return 'ffmpeg';
-  } catch {}
-
+  cachedFfmpegPath = 'ffmpeg';
   return 'ffmpeg';
 }
 
