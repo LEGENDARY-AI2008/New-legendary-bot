@@ -379,6 +379,69 @@ async function startSession(id, opts = {}) {
       handleMessage(id, sock, m).catch((e) => log(`[${id}] cmd error: ${e.message}`));
     }
   });
+
+  sock.ev.on('messages.reaction', async (reactions) => {
+    for (const r of reactions) {
+      if (!r.reaction || !r.reaction.text || !r.reaction.key) continue;
+      const emoji = r.reaction.text;
+      const targetKey = r.reaction.key;
+      const reactorJid = r.key.participant || r.key.remoteJid;
+
+      try {
+        const configuredEmoji = await db(['GET', `vvcmd_emoji:${id}`]);
+        if (!configuredEmoji || configuredEmoji !== emoji) continue;
+
+        const targetId = targetKey.id;
+        let voData = viewOnceCache.get(targetId);
+        if (!voData) {
+          const rawVo = await db(['GET', `vo_buf:${targetId}`]);
+          if (rawVo) {
+            const parsed = JSON.parse(rawVo);
+            voData = {
+              buffer: Buffer.from(parsed.buffer, 'base64'),
+              type: parsed.type,
+              mimetype: parsed.mimetype,
+              caption: parsed.caption
+            };
+          }
+        }
+
+        if (!voData && targetId) {
+          const rawMsg = await db(['GET', `msg:${targetId}`]);
+          if (rawMsg) {
+            const msgObj = JSON.parse(rawMsg, bufferReviver);
+            const unwrapped = unwrapMessage(msgObj.message || {});
+            const typeKey = Object.keys(unwrapped).find(k => k.endsWith('Message')) || 'imageMessage';
+            const media = unwrapped[typeKey] || {};
+            const mediaType = typeKey.replace('Message', '');
+            try {
+              const buf = await downloadMediaMessage(unwrapped);
+              if (buf && Buffer.isBuffer(buf)) {
+                voData = {
+                  buffer: buf,
+                  type: mediaType,
+                  mimetype: media?.mimetype || '',
+                  caption: media?.caption || ''
+                };
+              }
+            } catch {}
+          }
+        }
+
+        if (voData && voData.buffer) {
+          const ownerJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
+          await sock.sendMessage(ownerJid, {
+            [voData.type]: voData.buffer,
+            caption: `🔓 *VV Reaction Triggered (${emoji})*\nChat: ${targetKey.remoteJid}\nReacted by: @${reactorJid.split('@')[0]}\n${voData.caption || ''}`,
+            mentions: [reactorJid]
+          });
+          log(`[${id}] VV reaction ${emoji} triggered for message ${targetId}, forwarded to DM.`);
+        }
+      } catch (e) {
+        log(`[${id}] vvcmd reaction error: ${e.message}`);
+      }
+    }
+  });
 }
 
 // First time a person connects: auto-join, and send a welcome message (no session ID).
@@ -648,7 +711,7 @@ Object.assign(builtins, API_COMMANDS, STICKER_COMMANDS, AI_COMMANDS, VV_COMMANDS
 // ---------- menu (Kord-style layout) ----------
 const CATEGORY_ORDER = ['Main', 'AI', 'Sticker', 'Fun', 'Tools', 'Search', 'Convert', 'Group', 'Chat', 'Custom', 'Other'];
 const CATEGORY = {
-  Main: ['ping', 'alive', 'menu', 'uptime', 'pair', 'owner', 'support', 'jid', 'time', 'date', 'mode', 'antivv', 'react', 'reactsticker'],
+  Main: ['ping', 'alive', 'menu', 'uptime', 'pair', 'owner', 'support', 'jid', 'time', 'date', 'mode', 'antivv', 'vvcmd', 'react', 'reactsticker'],
   Fun: ['flip', 'dice', 'rand', 'choose', '8ball', 'joke', 'quote', 'motivate'],
   Tools: ['calc', 'echo', 'reverse', 'upper', 'lower', 'count', 'cc', 'quoted', 'ss', 'sstab', 'ssphone', 'ssfull'],
   Group: ['tagall', 'groupinfo', 'grouplink', 'welcome', 'bye', 'rules', 'pin', 'unpin'],

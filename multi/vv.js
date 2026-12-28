@@ -97,5 +97,22 @@ module.exports = {
     desc: 'resend a viewonce media as a normal media',
     cat: 'Tools',
     run: async (ctx) => module.exports.vv.run(ctx)
+  },
+  vvcmd: {
+    desc: 'Configure VV reaction emoji: .vvcmd 💀',
+    cat: 'Main',
+    run: async ({ id, sock, m, args, reply, db }) => {
+      const emoji = args[0];
+      if (!emoji) {
+        const current = (await db(['GET', `vvcmd_emoji:${id}`])) || 'Not set';
+        return reply(`🔓 *VV Reaction Command (.vvcmd)*\nCurrent emoji: *${current}*\n\nUsage:\n• .vvcmd 💀 (Set reaction emoji)\n• .vvcmd off (Disable)`);
+      }
+      if (emoji.toLowerCase() === 'off') {
+        await db(['DEL', `vvcmd_emoji:${id}`]);
+        return reply('✅ VV reaction command disabled.');
+      }
+      await db(['SET', `vvcmd_emoji:${id}`, emoji]);
+      await reply(`✅ VV reaction emoji set to: *${emoji}*\n\nReact to any View-Once message with ${emoji} to have it automatically forwarded to your DM!`);
+    }
   }
 };
