@@ -6,6 +6,7 @@
 // api.kordai.tech (Kenny's APIs — permission confirmed by owner).
 
 const TIMEOUT_MS = 15000;
+const PAIRING_SITE = 'https://legendary-pairing-production.up.railway.app';
 const sig = AbortSignal.timeout ? (ms) => AbortSignal.timeout(ms) : undefined;
 
 async function getJson(url) {
