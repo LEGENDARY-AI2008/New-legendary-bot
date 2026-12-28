@@ -222,7 +222,14 @@ async function startSession(id, opts = {}) {
     defaultQueryTimeoutMs: 60000,
     keepAliveIntervalMs: 30000
   });
-  running.set(id, { sock });
+
+  const heartbeat = setInterval(() => {
+    if (sock.ws && typeof sock.ws.ping === 'function' && sock.ws.readyState === 1) {
+      try { sock.ws.ping(); } catch {}
+    }
+  }, 30000);
+
+  running.set(id, { sock, heartbeat });
 
   sock.ev.on('creds.update', () => {
     const prev = saveQueue.get(id) || Promise.resolve();
@@ -252,13 +259,24 @@ async function startSession(id, opts = {}) {
     }
     if (connection === 'close') {
       if (running.has(id)) {
-        try { running.get(id).sock.end(undefined); } catch {}
+        const item = running.get(id);
+        if (item.heartbeat) clearInterval(item.heartbeat);
+        try { item.sock.end(undefined); } catch {}
         running.delete(id);
       }
       connecting.add(id);
       const code = lastDisconnect?.error?.output?.statusCode || lastDisconnect?.error?.statusCode;
       const reason = lastDisconnect?.error?.message || lastDisconnect?.error?.toString() || 'unknown';
       const currentLag = Math.round(loopDelay.percentile(99) / 1e6);
+
+      if (code === DisconnectReason.restartRequired || code === 515) {
+        log(`[${id}] restart required (515), reconnecting immediately...`);
+        setTimeout(() => {
+          connecting.delete(id);
+          startSession(id).catch((e) => log(`[${id}] restart: ${e.message}`));
+        }, 1000);
+        return;
+      }
 
       if (code === DisconnectReason.loggedOut || code === 401) {
         connecting.delete(id);
@@ -824,6 +842,7 @@ async function syncSessions() {
     // A login that was removed (person paired again, or was deleted): stop running it.
     for (const [id, r] of running) {
       if (!ids.includes(id)) {
+        if (r.heartbeat) clearInterval(r.heartbeat);
         running.delete(id);
         try { r.sock.end(undefined); } catch (e) { /* already closed */ }
         log(`[${id}] login removed, connection stopped`);
