@@ -139,6 +139,7 @@ function scheduleSave(id, dir) {
 }
 
 async function saveBundle(id, dir) {
+  fs.mkdirSync(dir, { recursive: true });
   if (!fs.existsSync(dir)) return;
   const files = {};
   for (const name of fs.readdirSync(dir)) {
@@ -219,6 +220,7 @@ async function startSession(id, opts = {}) {
     const prev = saveQueue.get(id) || Promise.resolve();
     const next = prev.then(async () => {
       try {
+        fs.mkdirSync(dir, { recursive: true });
         await saveCreds();
         await saveBundle(id, dir);
       } catch (e) {
@@ -733,17 +735,18 @@ async function handleMessage(id, sock, m) {
   if (!text.startsWith(PREFIX)) return;
   const [rawName, ...args] = text.slice(PREFIX.length).split(/\s+/);
   const name = (rawName || '').toLowerCase();
-  log(`[${id}] command match: "${name}" from ${sender} (text: "${text}")`);
+  log(`[cmd] ${id} ${sender} ${text}`);
 
   const cmd = builtins[name] || remoteCommands[name];
   if (!cmd) {
     log(`[${id}] command not found: "${name}" from ${sender}`);
     return;
   }
+  log(`[cmd] matched: ${name}`);
   // Private mode: only the owner's own number (or a granted sudo number) gets replies.
   if (name !== 'mode' && !m.key.fromMe && (await getMode(id)) === 'private') {
     if (!(await sudoMod.isSudo({ db, id, jid: sender }))) {
-      log(`[${id}] private mode block: sender ${sender} not sudo/owner for command "${name}"`);
+      log(`[${id}] early return: not allowed (private mode, not sudo/owner) for command "${name}"`);
       return;
     }
   }
