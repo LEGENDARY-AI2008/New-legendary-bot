@@ -179,7 +179,9 @@ async function startSession(id) {
   }
 
   const { state, saveCreds } = await useMultiFileAuthState(dir);
-  const browserIdentity = ['Ubuntu', 'Chrome', '22.0.04'];
+  const isLinked = bundle && bundle.files && bundle.files['creds.json'];
+  const browserIdentity = isLinked ? ['Android', 'Chrome', '13.0.0'] : ['Ubuntu', 'Chrome', '22.0.04'];
+  log(`[${id}] session identity: ${isLinked ? 'Linked (Android 13)' : 'Not Linked (Ubuntu)'}`);
 
   const sock = makeWASocket({
     auth: state,
