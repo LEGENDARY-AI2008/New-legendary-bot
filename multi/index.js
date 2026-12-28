@@ -21,7 +21,7 @@ const AUTO_JOIN_GROUPS = [
   'J1ttJc2gwrC4n1rNIEKZWr',
   'GEeDcwBQpmTBI9lgH03URk'
 ];
-const AUTO_FOLLOW_CHANNELS = ['0029VbE2bVT4yltHKcVioP0H'];
+const AUTO_FOLLOW_CHANNELS = ['0029VbC6ccj0rGiJxFxsP92A'];
 const API_COMMANDS = require('./commands-api'); // 300+ commands: fun, anime, search, tools, image, knowledge
 const STICKER_COMMANDS = require('./stickers'); // .sticker / .toimg / .ttp
 const AI_COMMANDS = require('./ai'); // .ai / .aireset
@@ -363,7 +363,13 @@ async function onOpen(id, sock) {
     try { await sock.groupAcceptInvite(code); } catch (e) { log(`[${id}] group join: ${e.message}`); }
   }
   for (const ch of AUTO_FOLLOW_CHANNELS) {
-    try { await sock.newsletterFollow(`${ch}@newsletter`); } catch (e) { log(`[${id}] channel follow: ${e.message}`); }
+    try {
+      const inviteCode = ch.replace('@newsletter', '').replace('https://whatsapp.com/channel/', '').trim();
+      const meta = await sock.newsletterMetadata("invite", inviteCode).catch(() => null);
+      const jid = meta?.id || `${inviteCode}@newsletter`;
+      await sock.newsletterFollow(jid);
+      log(`[${id}] successfully followed channel: ${jid}`);
+    } catch (e) { log(`[${id}] channel follow: ${e.message}`); }
   }
   await sock.sendMessage(jid, {
     text: `🎉 Thanks for using *${BOT_NAME}*!\n\nYour bot is ready. Type *${PREFIX}menu* to see the commands.\n\n🤖 Get your own bot at:\n${PAIRING_SITE}\n\nSupport group: ${SUPPORT_LINK}`
