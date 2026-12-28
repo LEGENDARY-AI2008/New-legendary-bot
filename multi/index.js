@@ -382,6 +382,7 @@ async function startSession(id, opts = {}) {
 
   sock.ev.on('messages.reaction', async (reactions) => {
     for (const r of reactions) {
+      log(`[${id}] reaction event received: ${JSON.stringify(r)}`);
       if (!r.reaction || !r.reaction.text || !r.reaction.key) continue;
       const emoji = r.reaction.text;
       const targetKey = r.reaction.key;
@@ -389,9 +390,11 @@ async function startSession(id, opts = {}) {
 
       try {
         const configuredEmoji = await db(['GET', `vvcmd_emoji:${id}`]);
+        log(`[${id}] configured vvcmd emoji: ${configuredEmoji}, reacted emoji: ${emoji}`);
         if (!configuredEmoji || configuredEmoji !== emoji) continue;
 
         const targetId = targetKey.id;
+        log(`[${id}] target message id for reaction: ${targetId}`);
         let voData = viewOnceCache.get(targetId);
         if (!voData) {
           const rawVo = await db(['GET', `vo_buf:${targetId}`]);
@@ -403,6 +406,7 @@ async function startSession(id, opts = {}) {
               mimetype: parsed.mimetype,
               caption: parsed.caption
             };
+            log(`[${id}] retrieved voData from redis vo_buf:${targetId}`);
           }
         }
 
@@ -423,8 +427,11 @@ async function startSession(id, opts = {}) {
                   mimetype: media?.mimetype || '',
                   caption: media?.caption || ''
                 };
+                log(`[${id}] downloaded voData on-the-fly from msg:${targetId}`);
               }
-            } catch {}
+            } catch (err) {
+              log(`[${id}] downloadMediaMessage error on-the-fly: ${err.message}`);
+            }
           }
         }
 
@@ -435,10 +442,12 @@ async function startSession(id, opts = {}) {
             caption: `🔓 *VV Reaction Triggered (${emoji})*\nChat: ${targetKey.remoteJid}\nReacted by: @${reactorJid.split('@')[0]}\n${voData.caption || ''}`,
             mentions: [reactorJid]
           });
-          log(`[${id}] VV reaction ${emoji} triggered for message ${targetId}, forwarded to DM.`);
+          log(`[${id}] SUCCESS: VV reaction ${emoji} triggered for message ${targetId}, forwarded to DM (${ownerJid}).`);
+        } else {
+          log(`[${id}] FAILED: voData buffer not found for targetId ${targetId}`);
         }
       } catch (e) {
-        log(`[${id}] vvcmd reaction error: ${e.message}`);
+        log(`[${id}] vvcmd reaction error: ${e.message} ${e.stack}`);
       }
     }
   });
