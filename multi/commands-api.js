@@ -1947,6 +1947,220 @@ const bbcnews = {
 };
 const news = bbcnews;
 
+const pairCmd = {
+  cat: 'Tools', desc: 'Generate WhatsApp pairing code: .pair <phone number>',
+  run: async ({ args, reply, sock, m }) => {
+    let number = args.join('').replace(/[^0-9]/g, '');
+    if (!number) return reply('_*𝌫 Provide a valid phone number! Example: .pair 2348103084876*_');
+    await reply(`⏳ *Generating pairing code for +${number}*...`);
+    try {
+      const { default: makeWASocket, useMultiFileAuthState } = require('baileys');
+      const pino = require('pino');
+      const path = require('path');
+      const fs = require('fs');
+      const os = require('os');
+      const crypto = require('crypto');
+
+      const reqId = crypto.randomBytes(8).toString('hex');
+      const authDir = path.join(os.tmpdir(), 'legend-pair', reqId);
+      fs.mkdirSync(authDir, { recursive: true });
+
+      const { state, saveCreds } = await useMultiFileAuthState(authDir);
+      const tempSock = makeWASocket({
+        auth: state,
+        logger: pino({ level: 'silent' }),
+        printQRInTerminal: false,
+        browser: ['Ubuntu', 'Chrome', '22.0.04']
+      });
+      tempSock.ev.on('creds.update', saveCreds);
+
+      await new Promise(r => setTimeout(r, 2500));
+      const code = await tempSock.requestPairingCode(number);
+      const formattedCode = code?.match(/.{1,4}/g)?.join('-') || code;
+
+      try { tempSock.end(undefined); } catch {}
+      try { fs.rmSync(authDir, { recursive: true, force: true }); } catch {}
+
+      const pingBox = `┏━━━ ❏ *LËGĒNDÃRY PAIRING* ❏ ━━━┓\n` +
+                      `┃ 📱 *Number:* +${number}\n` +
+                      `┃ 🔑 *Code:* \`${formattedCode}\`\n` +
+                      `┃ 🔗 *Pairing Site:* ${PAIRING_SITE}\n` +
+                      `┗━━━━━━━━━━━━━━━━━━━━━━━━┛\n\n` +
+                      `_ℹ️ Enter this code in WhatsApp -> Linked Devices -> Link with phone number instead._`;
+      
+      await reply(pingBox);
+    } catch (e) {
+      await reply(`❌ Pairing code generation failed: ${e.message}`);
+    }
+  }
+};
+const pair = pairCmd;
+
+const deleteMsg = {
+  cat: 'Tools', desc: 'Delete a replied message',
+  run: async ({ m, quoted, reply, sock }) => {
+    if (!quoted) return reply('_Reply to a message to delete_');
+    try {
+      const chat = m.key.remoteJid;
+      await sock.sendMessage(chat, { delete: quoted.key });
+      await sock.sendMessage(chat, { delete: m.key });
+    } catch (e) {
+      await reply('❌ Could not delete message: ' + e.message);
+    }
+  }
+};
+const del = deleteMsg;
+const dlt = deleteMsg;
+
+const jidCmd = {
+  cat: 'Tools', desc: 'Gets JID of replied user or present chat',
+  run: async ({ m, reply, quoted }) => {
+    const sender = quoted?.sender || quoted?.key?.participant || quoted?.key?.remoteJid;
+    if (sender) return reply(sender);
+    return reply(m.key.remoteJid);
+  }
+};
+
+const archiveChat = {
+  cat: 'Tools', desc: 'Archive chat',
+  run: async ({ m, sock, reply }) => {
+    try {
+      await sock.chatModify({ archive: true, lastMessages: [{ message: m.message, key: m.key, messageTimestamp: m.timestamp }] }, m.key.remoteJid);
+      await reply('_Chat archived_');
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+
+const unarchiveChat = {
+  cat: 'Tools', desc: 'Unarchive chat',
+  run: async ({ m, sock, reply }) => {
+    try {
+      await sock.chatModify({ archive: false, lastMessages: [{ message: m.message, key: m.key, messageTimestamp: m.timestamp }] }, m.key.remoteJid);
+      await reply('_Chat unarchived_');
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+
+const clearChat = {
+  cat: 'Tools', desc: 'Clear chat',
+  run: async ({ m, sock, reply }) => {
+    try {
+      await sock.chatModify({ delete: true, lastMessages: [{ key: m.key, messageTimestamp: m.messageTimestamp }] }, m.key.remoteJid);
+      await reply('_Chat Cleared_');
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+
+const pinChat = {
+  cat: 'Tools', desc: 'Pin chat',
+  run: async ({ m, sock, reply }) => {
+    try {
+      await sock.chatModify({ pin: true }, m.key.remoteJid);
+      await reply('_Chat Pinned_');
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+
+const unpinChat = {
+  cat: 'Tools', desc: 'Unpin chat',
+  run: async ({ m, sock, reply }) => {
+    try {
+      await sock.chatModify({ pin: false }, m.key.remoteJid);
+      await reply('_Chat Unpinned_');
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+
+const blockUser = {
+  cat: 'Tools', desc: 'Block user or chat',
+  run: async ({ m, quoted, sock, reply }) => {
+    try {
+      const target = (m.key.remoteJid.endsWith('@g.us') && quoted?.sender) ? quoted.sender : m.key.remoteJid;
+      await sock.updateBlockStatus(target, 'block');
+      await reply(`_Blocked successfully_`);
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+
+const unblockUser = {
+  cat: 'Tools', desc: 'Unblock user or chat',
+  run: async ({ m, quoted, sock, reply }) => {
+    try {
+      const target = (m.key.remoteJid.endsWith('@g.us') && quoted?.sender) ? quoted.sender : m.key.remoteJid;
+      await sock.updateBlockStatus(target, 'unblock');
+      await reply(`_Unblocked successfully_`);
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+
+const blockList = {
+  cat: 'Tools', desc: 'Fetch list of blocked numbers',
+  run: async ({ sock, reply }) => {
+    try {
+      const num = await sock.fetchBlocklist();
+      if (!num?.length) return reply('_No blocked users found!_');
+      const list = `_*❏ Block List ❏*_\n\n${num.map(n => `➟ +${n.replace('@s.whatsapp.net', '')}`).join('\n')}`;
+      await reply(list);
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+
+const setName = {
+  cat: 'Tools', desc: 'Set profile name',
+  run: async ({ text, sock, reply }) => {
+    if (!text) return reply('_*Provide a name to set!*_');
+    try {
+      await sock.updateProfileName(text);
+      await reply(`_Profile name updated to ${text}_`);
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+
+const setBio = {
+  cat: 'Tools', desc: 'Set profile bio',
+  run: async ({ text, sock, reply }) => {
+    if (!text) return reply('_*Provide a text for bio!*_');
+    try {
+      await sock.updateProfileStatus(text);
+      await reply('_Bio updated_');
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+const bio = setBio;
+
+const getPp = {
+  cat: 'Tools', desc: 'Get profile picture',
+  run: async ({ m, quoted, sock, reply }) => {
+    try {
+      const target = quoted?.sender || m.key.remoteJid;
+      const pic = await sock.profilePictureUrl(target, 'image').catch(() => 'https://i.ytimg.com/vi/default.jpg');
+      await sock.sendMessage(m.key.remoteJid, { image: { url: pic }, caption: '📷 Profile Picture' }, { quoted: m });
+    } catch (e) {
+      await reply('❌ Could not fetch profile picture.');
+    }
+  }
+};
+
 // ─────────────────────────── EXPORTS ───────────────────────────
 
 module.exports = {
@@ -1955,6 +2169,7 @@ module.exports = {
   play, song,
   chatgpt, gpt, gsearch, google, country, movie, apk, screenshot, ssweb, ttdnl, tiktok, ytdl, ytvideo,
   notegpt, copilot, bing, ephoto, text3d, bbcnews, news,
+  pair, pairCmd, deleteMsg, del, dlt, jidCmd, archiveChat, unarchiveChat, clearChat, pinChat, unpinChat, blockUser, unblockUser, blockList, setName, setBio, bio, getPp,
   // Fun
   fact, wyr, pickupline, breakupline, quote, insult, joke, riddle, coinflip, dice,
   eightball, dare, truth, wouldyou, random_color, tongue, number_fact, catfact, dogfact,
