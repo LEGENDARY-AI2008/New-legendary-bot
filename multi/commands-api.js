@@ -2146,6 +2146,135 @@ const getPp = {
   }
 };
 
+const setPp = {
+  cat: 'Tools', desc: 'Changes profile pic to replied photo',
+  run: async ({ m, quoted, reply, downloadContent, sock }) => {
+    const node = m.message?.imageMessage || quoted?.message?.imageMessage;
+    if (!node) return reply('_Reply to a picture_');
+    try {
+      const stream = await downloadContent(node, 'image');
+      const chunks = [];
+      for await (const chunk of stream) chunks.push(chunk);
+      const buffer = Buffer.concat(chunks);
+      await sock.updateProfilePicture(sock.user.id, buffer);
+      await reply('_Profile pic changed_');
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+const pp = setPp;
+const setpp = setPp;
+
+const removePp = {
+  cat: 'Tools', desc: 'Removes profile picture',
+  run: async ({ sock, reply }) => {
+    try {
+      await sock.removeProfilePicture(sock.user.id);
+      await reply('_Profile pic removed.._');
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+
+const lastseenPrivacy = {
+  cat: 'Privacy', desc: 'Change last seen privacy: .lastseen <all/contacts/contact_blacklist/none>',
+  run: async ({ args, reply, sock }) => {
+    const match = args[0]?.toLowerCase();
+    const available = ['all', 'contacts', 'contact_blacklist', 'none'];
+    if (!match || !available.includes(match)) return reply(`_Action must be *${available.join('/')}*_`);
+    try {
+      await sock.updateLastSeenPrivacy(match);
+      await reply(`_Privacy settings *last seen* updated to *${match}*_`);
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+const lastseen = lastseenPrivacy;
+
+const onlinePrivacy = {
+  cat: 'Privacy', desc: 'Change online privacy: .online <all/match_last_seen>',
+  run: async ({ args, reply, sock }) => {
+    const match = args[0]?.toLowerCase();
+    const available = ['all', 'match_last_seen'];
+    if (!match || !available.includes(match)) return reply(`_Action must be *${available.join('/')}*_`);
+    try {
+      await sock.updateOnlinePrivacy(match);
+      await reply(`_Privacy *online* updated to *${match}*_`);
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+const online = onlinePrivacy;
+
+const myppPrivacy = {
+  cat: 'Privacy', desc: 'Change profile picture privacy: .mypp <all/contacts/contact_blacklist/none>',
+  run: async ({ args, reply, sock }) => {
+    const match = args[0]?.toLowerCase();
+    const available = ['all', 'contacts', 'contact_blacklist', 'none'];
+    if (!match || !available.includes(match)) return reply(`_Action must be *${available.join('/')}*_`);
+    try {
+      await sock.updateProfilePicturePrivacy(match);
+      await reply(`_Privacy *profile picture* updated to *${match}*_`);
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+const mypp = myppPrivacy;
+
+const mystatusPrivacy = {
+  cat: 'Privacy', desc: 'Change status privacy: .mystatus <all/contacts/contact_blacklist/none>',
+  run: async ({ args, reply, sock }) => {
+    const match = args[0]?.toLowerCase();
+    const available = ['all', 'contacts', 'contact_blacklist', 'none'];
+    if (!match || !available.includes(match)) return reply(`_Action must be *${available.join('/')}*_`);
+    try {
+      await sock.updateStatusPrivacy(match);
+      await reply(`_Privacy *status* updated to *${match}*_`);
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+const mystatus = mystatusPrivacy;
+
+const readPrivacy = {
+  cat: 'Privacy', desc: 'Change read receipts privacy: .read <all/none>',
+  run: async ({ args, reply, sock }) => {
+    const match = args[0]?.toLowerCase();
+    const available = ['all', 'none'];
+    if (!match || !available.includes(match)) return reply(`_Action must be *${available.join('/')}*_`);
+    try {
+      await sock.updateReadReceiptsPrivacy(match);
+      await reply(`_Privacy *read receipts* updated to *${match}*_`);
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+const read = readPrivacy;
+
+const groupaddPrivacy = {
+  cat: 'Privacy', desc: 'Change group add privacy: .groupadd <all/contacts/contact_blacklist/none>',
+  run: async ({ args, reply, sock }) => {
+    const match = args[0]?.toLowerCase();
+    const available = ['all', 'contacts', 'contact_blacklist', 'none'];
+    if (!match || !available.includes(match)) return reply(`_Action must be *${available.join('/')}*_`);
+    try {
+      await sock.updateGroupsAddPrivacy(match);
+      await reply(`_Privacy *group add* updated to *${match}*_`);
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+const groupadd = groupaddPrivacy;
+const allowgcadd = groupaddPrivacy;
+
 // ─────────────────────────── EXPORTS ───────────────────────────
 
 module.exports = {
@@ -2154,7 +2283,7 @@ module.exports = {
   play, song,
   chatgpt, gpt, gsearch, google, country, movie, apk, screenshot, ssweb, ttdnl, tiktok, ytdl, ytvideo,
   notegpt, copilot, bing, ephoto, text3d, bbcnews, news,
-  pair, pairCmd, deleteMsg, del, dlt, jidCmd, archiveChat, unarchiveChat, clearChat, pinChat, unpinChat, blockUser, unblockUser, blockList, setName, setBio, bio, getPp,
+  deleteMsg, del, dlt, jidCmd, archiveChat, unarchiveChat, clearChat, pinChat, unpinChat, blockUser, unblockUser, blockList, setName, setBio, bio, getPp, setPp, pp, setpp, removePp, lastseen, online, mypp, mystatus, read, groupadd, allowgcadd,
   // Fun
   fact, wyr, pickupline, breakupline, quote, insult, joke, riddle, coinflip, dice,
   eightball, dare, truth, wouldyou, random_color, tongue, number_fact, catfact, dogfact,
