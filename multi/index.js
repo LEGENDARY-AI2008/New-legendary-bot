@@ -154,32 +154,39 @@ async function saveBundle(id, dir) {
   await db(['SET', `sess:${id}`, JSON.stringify({ v: 2, files })]);
 }
 
-async function startSession(id) {
+async function startSession(id, opts = {}) {
   if (running.has(id) || connecting.has(id)) return;
   connecting.add(id);
-  const bundle = await getBundle(id);
-  if (!bundle) {
-    connecting.delete(id);
-    return;
-  }
-
-  const dir = path.join(os.tmpdir(), 'legend-sessions', id);
-  try {
-    fs.rmSync(dir, { recursive: true, force: true });
-  } catch {}
-  fs.mkdirSync(dir, { recursive: true });
-  if (bundle && bundle.files) {
-    for (const [name, content] of Object.entries(bundle.files)) {
-      try {
-        fs.writeFileSync(path.join(dir, name), content);
-      } catch (e) {
-        log(`[${id}] startSession write error for ${name}: ${e.message}`);
-      }
+  let bundle;
+  if (!opts.reuseDir) {
+    bundle = await getBundle(id);
+    if (!bundle) {
+      connecting.delete(id);
+      return;
     }
   }
 
+  const dir = path.join(os.tmpdir(), 'legend-sessions', id);
+  if (!opts.reuseDir) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch {}
+    fs.mkdirSync(dir, { recursive: true });
+    if (bundle && bundle.files) {
+      for (const [name, content] of Object.entries(bundle.files)) {
+        try {
+          fs.writeFileSync(path.join(dir, name), content);
+        } catch (e) {
+          log(`[${id}] startSession write error for ${name}: ${e.message}`);
+        }
+      }
+    }
+  } else {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+
   const { state, saveCreds } = await useMultiFileAuthState(dir);
-  const isLinked = bundle && bundle.files && bundle.files['creds.json'];
+  const isLinked = fs.existsSync(path.join(dir, 'creds.json'));
   const browserIdentity = isLinked ? ['Android', 'Chrome', '13.0.0'] : ['Ubuntu', 'Chrome', '22.0.04'];
   log(`[${id}] session identity: ${isLinked ? 'Linked (Android 13)' : 'Not Linked (Ubuntu)'}`);
 
@@ -187,11 +194,24 @@ async function startSession(id) {
     auth: state,
     logger: pino({ level: 'silent' }),
     printQRInTerminal: false,
-    markOnlineOnConnect: false,
+    markOnlineOnConnect: true,
     syncFullHistory: false,
-    shouldSyncHistoryMessage: () => false,
-    browser: browserIdentity,
-    keepAliveIntervalMs: 30_000
+    shouldSyncHistoryMessage: (msg) => (msg && msg.syncType) !== 2,
+    browser: isLinked ? Browsers.android('13') : Browsers.ubuntu('Chrome'),
+    getMessage: async (key) => {
+      const stored = msgStore.get(key.id);
+      if (stored) return stored.message;
+      try {
+        const raw = await db(['GET', `msg:${key.id}`]);
+        if (raw) {
+          const parsed = JSON.parse(raw, bufferReviver);
+          return parsed.message;
+        }
+      } catch {}
+      return undefined;
+    },
+    connectTimeoutMs: 60000,
+    keepAliveIntervalMs: 10000
   });
   running.set(id, { sock });
 
@@ -233,6 +253,22 @@ async function startSession(id) {
       if (code === DisconnectReason.connectionReplaced) {
         connecting.delete(id);
         log(`[${id}] connection replaced (440), skipping auto-reconnect to avoid loop.`);
+        return;
+      }
+
+      if (code === 408 || code === 428) {
+        const now = Date.now();
+        let record = reconnectAttempts.get(id) || { count: 0, lastAt: now };
+        if (now - record.lastAt > 5 * 60 * 1000) record.count = 0;
+        record.count++;
+        record.lastAt = now;
+        reconnectAttempts.set(id, record);
+        const delayMs = Math.min(3000 * record.count, 30000);
+        log(`[${id}] closed (code: ${code}, attempt: ${record.count}), reconnecting in ${Math.round(delayMs / 1000)}s (keeping session state)`);
+        setTimeout(() => {
+          connecting.delete(id);
+          startSession(id, { reuseDir: true }).catch((e) => log(`[${id}] restart: ${e.message}`));
+        }, delayMs);
         return;
       }
 
