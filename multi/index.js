@@ -144,20 +144,24 @@ function scheduleSave(id, dir) {
 }
 
 async function saveBundle(id, dir) {
-  fs.mkdirSync(dir, { recursive: true });
-  if (!fs.existsSync(dir)) return;
-  const files = {};
-  for (const name of fs.readdirSync(dir)) {
-    if (/^[\w.\-]+\.json$/.test(name)) {
-      try {
-        files[name] = fs.readFileSync(path.join(dir, name), 'utf-8');
-      } catch (e) {
-        log(`[${id}] saveBundle read error for ${name}: ${e.message}`);
+  try {
+    await fs.promises.mkdir(dir, { recursive: true });
+    const names = await fs.promises.readdir(dir);
+    const files = {};
+    for (const name of names) {
+      if (/^[\w.\-]+\.json$/.test(name)) {
+        try {
+          files[name] = await fs.promises.readFile(path.join(dir, name), 'utf-8');
+        } catch (e) {
+          log(`[${id}] saveBundle read error for ${name}: ${e.message}`);
+        }
       }
     }
+    if (!files['creds.json']) return;
+    await db(['SET', `sess:${id}`, JSON.stringify({ v: 2, files })]);
+  } catch (e) {
+    log(`[${id}] saveBundle error: ${e.message}`);
   }
-  if (!files['creds.json']) return;
-  await db(['SET', `sess:${id}`, JSON.stringify({ v: 2, files })]);
 }
 
 async function startSession(id, opts = {}) {
@@ -175,14 +179,14 @@ async function startSession(id, opts = {}) {
   const dir = path.join(os.tmpdir(), 'legend-sessions', id);
   if (!running.has(id)) {
     try {
-      fs.rmSync(dir, { recursive: true, force: true });
+      await fs.promises.rm(dir, { recursive: true, force: true });
     } catch {}
   }
-  fs.mkdirSync(dir, { recursive: true });
+  await fs.promises.mkdir(dir, { recursive: true });
   if (bundle && bundle.files) {
     for (const [name, content] of Object.entries(bundle.files)) {
       try {
-        fs.writeFileSync(path.join(dir, name), content);
+        await fs.promises.writeFile(path.join(dir, name), content);
       } catch (e) {
         log(`[${id}] startSession write error for ${name}: ${e.message}`);
       }
