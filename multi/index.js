@@ -168,22 +168,20 @@ async function startSession(id, opts = {}) {
   }
 
   const dir = path.join(os.tmpdir(), 'legend-sessions', id);
-  if (!opts.reuseDir) {
+  if (!running.has(id)) {
     try {
       fs.rmSync(dir, { recursive: true, force: true });
     } catch {}
-    fs.mkdirSync(dir, { recursive: true });
-    if (bundle && bundle.files) {
-      for (const [name, content] of Object.entries(bundle.files)) {
-        try {
-          fs.writeFileSync(path.join(dir, name), content);
-        } catch (e) {
-          log(`[${id}] startSession write error for ${name}: ${e.message}`);
-        }
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  if (bundle && bundle.files) {
+    for (const [name, content] of Object.entries(bundle.files)) {
+      try {
+        fs.writeFileSync(path.join(dir, name), content);
+      } catch (e) {
+        log(`[${id}] startSession write error for ${name}: ${e.message}`);
       }
     }
-  } else {
-    fs.mkdirSync(dir, { recursive: true });
   }
 
   const { state, saveCreds } = await useMultiFileAuthState(dir);
@@ -212,7 +210,8 @@ async function startSession(id, opts = {}) {
       return undefined;
     },
     connectTimeoutMs: 60000,
-    keepAliveIntervalMs: 10000
+    defaultQueryTimeoutMs: 60000,
+    keepAliveIntervalMs: 30000
   });
   running.set(id, { sock });
 
@@ -235,6 +234,11 @@ async function startSession(id, opts = {}) {
     if (connection === 'open') {
       connecting.delete(id);
       log(`[${id}] connected`);
+      setTimeout(() => {
+        if (running.has(id)) {
+          reconnectAttempts.delete(id);
+        }
+      }, 60000);
       onOpen(id, sock).catch((e) => log(`[${id}] onOpen: ${e.message}`));
     }
     if (connection === 'close') {
@@ -245,46 +249,31 @@ async function startSession(id, opts = {}) {
       connecting.add(id);
       const code = lastDisconnect?.error?.output?.statusCode || lastDisconnect?.error?.statusCode;
 
-      if (code === DisconnectReason.loggedOut) {
+      if (code === DisconnectReason.loggedOut || code === 401) {
         connecting.delete(id);
         log(`[${id}] logged out (401), wiping session.`);
         await wipePerson(id).catch((e) => log(`[${id}] wipe failed: ${e.message}`));
         return;
       }
 
-      if (code === DisconnectReason.connectionReplaced) {
+      if (code === DisconnectReason.connectionReplaced || code === 440) {
         connecting.delete(id);
-        log(`[${id}] connection replaced (440), skipping auto-reconnect to avoid loop.`);
-        return;
-      }
-
-      if (code === 408 || code === 428) {
-        const now = Date.now();
-        let record = reconnectAttempts.get(id) || { count: 0, lastAt: now };
-        if (now - record.lastAt > 5 * 60 * 1000) record.count = 0;
-        record.count++;
-        record.lastAt = now;
-        reconnectAttempts.set(id, record);
-        const delayMs = Math.min(3000 * record.count, 30000);
-        log(`[${id}] closed (code: ${code}, attempt: ${record.count}), reconnecting in ${Math.round(delayMs / 1000)}s (keeping session state)`);
-        setTimeout(() => {
-          connecting.delete(id);
-          startSession(id, { reuseDir: true }).catch((e) => log(`[${id}] restart: ${e.message}`));
-        }, delayMs);
+        log(`[${id}] connection replaced (440), marking session as replaced and skipping auto-reconnect.`);
         return;
       }
 
       const now = Date.now();
       let record = reconnectAttempts.get(id) || { count: 0, lastAt: now };
-      if (now - record.lastAt > 5 * 60 * 1000) {
+      if (now - record.lastAt > 120 * 1000) {
         record.count = 0;
       }
       record.count++;
       record.lastAt = now;
       reconnectAttempts.set(id, record);
 
-      const delayMs = code === DisconnectReason.restartRequired ? 2000 : Math.min(3000 * record.count, 30000);
-      log(`[${id}] closed (code: ${code}, attempt: ${record.count}), reconnecting in ${Math.round(delayMs / 1000)}s`);
+      const delaySec = Math.min(5 * Math.pow(2, record.count - 1), 60);
+      const delayMs = delaySec * 1000;
+      log(`[${id}] closed (code: ${code}, attempt: ${record.count}), reconnecting in ${delaySec}s`);
 
       setTimeout(() => {
         connecting.delete(id);
@@ -835,6 +824,10 @@ async function main() {
   setInterval(syncSessions, 30 * 1000);
   setInterval(refreshRemoteCommands, 60 * 1000);
   setInterval(flushStats, 60 * 1000);
+  setInterval(() => {
+    const connectedIds = Array.from(running.keys());
+    log(`[STATUS] Total connected sessions: ${connectedIds.length} | IDs: ${connectedIds.join(', ') || 'none'}`);
+  }, 60000).unref();
   log(`${BOT_NAME} multi-runner started with ${running.size} connection(s)`);
 }
 
