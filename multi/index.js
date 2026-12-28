@@ -638,6 +638,8 @@ Object.assign(builtins, API_COMMANDS, STICKER_COMMANDS, AI_COMMANDS, VV_COMMANDS
   warn: moderation.warn,
   resetwarn: moderation.resetwarn,
   antilink: moderation.antilink,
+  pin: moderation.pin,
+  unpin: moderation.unpin,
   addsudo: sudoMod.addsudo,
   delsudo: sudoMod.delsudo,
   sudolist: sudoMod.sudolist
@@ -649,7 +651,7 @@ const CATEGORY = {
   Main: ['ping', 'alive', 'menu', 'uptime', 'pair', 'owner', 'support', 'jid', 'time', 'date', 'mode', 'antivv', 'react', 'reactsticker'],
   Fun: ['flip', 'dice', 'rand', 'choose', '8ball', 'joke', 'quote', 'motivate'],
   Tools: ['calc', 'echo', 'reverse', 'upper', 'lower', 'count', 'cc', 'quoted', 'ss', 'sstab', 'ssphone', 'ssfull'],
-  Group: ['tagall', 'groupinfo', 'grouplink', 'welcome', 'bye', 'rules'],
+  Group: ['tagall', 'groupinfo', 'grouplink', 'welcome', 'bye', 'rules', 'pin', 'unpin'],
   Chat: ['about', 'thanks', 'goodmorning', 'goodnight', 'goodafternoon', 'wow', 'sorry']
 };
 

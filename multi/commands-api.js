@@ -2297,7 +2297,7 @@ module.exports = {
   ipinfo, currency, crypto, movieinfo, lyrics, countryinfo, timezoneinfo, translatelang,
   // Tools
   ebinary, dbinary, morse, unmorse, base64encode, base64decode, md5hash, sha256hash,
-  passwordgen, pincode, pin, uuid, textreverse, wordcount, uppercase, lowercase,
+  passwordgen, pincode, uuid, textreverse, wordcount, uppercase, lowercase,
   repeat, spoiler, zalgo, timer_countdown, agecheck, bmi, percentage, roman, toss,
   // Image / Creative
   colorpicker, catimg, dogimg, foximg, duckimg, birb, panda, koala,
