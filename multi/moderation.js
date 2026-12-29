@@ -223,16 +223,11 @@ const pin = {
     }
     try {
       const duration = parseInt(args[0]) || 86400 * 7;
-      await sock.relayMessage(ctx.jid, {
-        protocolMessage: {
-          key: quoted.key,
-          type: 10,
-          pinInChat: {
-            type: 1,
-            time: duration
-          }
-        }
-      }, {});
+      await sock.sendMessage(ctx.jid, {
+        pin: quoted.key,
+        type: 1,
+        time: duration
+      });
       await reply('📌 Message pinned successfully!');
     } catch (e) {
       await reply('❌ Could not pin message: ' + e.message);
@@ -250,15 +245,10 @@ const unpin = {
       return reply('Reply to the message you want to unpin with .unpin');
     }
     try {
-      await sock.relayMessage(ctx.jid, {
-        protocolMessage: {
-          key: quoted.key,
-          type: 10,
-          pinInChat: {
-            type: 2
-          }
-        }
-      }, {});
+      await sock.sendMessage(ctx.jid, {
+        pin: quoted.key,
+        type: 2
+      });
       await reply('📌 Message unpinned successfully!');
     } catch (e) {
       await reply('❌ Could not unpin message: ' + e.message);
