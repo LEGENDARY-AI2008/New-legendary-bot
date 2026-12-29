@@ -18,8 +18,50 @@ function bufferReviver(key, value) {
   return value;
 }
 
+async function decryptAndDownloadMedia(targetMsg) {
+  const rawMsg = targetMsg.message || targetMsg;
+  const unwrapped = unwrapMessage(rawMsg);
+  
+  const typeKey = Object.keys(unwrapped).find(k => k.endsWith('Message')) || 'imageMessage';
+  const mediaObj = unwrapped[typeKey] || {};
+  const mediaType = typeKey.replace('Message', '');
+
+  let buffer = null;
+  let lastError = null;
+  try {
+    buffer = await downloadMediaMessage(unwrapped);
+  } catch (e) {
+    lastError = e;
+    if (mediaObj && mediaObj.mediaKey && (mediaObj.directPath || mediaObj.url)) {
+      try {
+        const stream = await downloadContentFromMessage(mediaObj, mediaType);
+        const chunks = [];
+        for await (const chunk of stream) chunks.push(chunk);
+        buffer = Buffer.concat(chunks);
+      } catch (fallbackErr) {
+        lastError = fallbackErr;
+      }
+    }
+  }
+
+  if (!buffer || !Buffer.isBuffer(buffer)) {
+    throw new Error(lastError?.message || 'Viewonce not available on this device');
+  }
+
+  if (mediaObj && mediaObj.viewOnce) delete mediaObj.viewOnce;
+
+  return {
+    buffer,
+    type: mediaType,
+    mimetype: mediaObj?.mimetype || '',
+    caption: mediaObj?.caption || ''
+  };
+}
+
 module.exports = {
   viewOnceCache: new Map(),
+  bufferReviver,
+  decryptAndDownloadMedia,
   vv: {
     desc: 'resend a viewonce media as a normal media (Xlicon fallback engine)',
     cat: 'Tools',
@@ -42,46 +84,14 @@ module.exports = {
 
       let tmpFile = null;
       try {
-        const rawMsg = targetMsg.message || targetMsg;
-        const unwrapped = unwrapMessage(rawMsg);
-        
-        const typeKey = Object.keys(unwrapped).find(k => k.endsWith('Message')) || 'imageMessage';
-        const mediaObj = unwrapped[typeKey] || {};
-        const mediaType = typeKey.replace('Message', '');
-
-        let buffer = null;
-        let lastError = null;
-        try {
-          buffer = await downloadMediaMessage(unwrapped);
-        } catch (e) {
-          lastError = e;
-          // Xlicon fallback engine using downloadContentFromMessage with mediaKey
-          if (mediaObj && mediaObj.mediaKey && (mediaObj.directPath || mediaObj.url)) {
-            try {
-              const stream = await downloadContentFromMessage(mediaObj, mediaType);
-              const chunks = [];
-              for await (const chunk of stream) chunks.push(chunk);
-              buffer = Buffer.concat(chunks);
-            } catch (fallbackErr) {
-              lastError = fallbackErr;
-            }
-          }
-        }
-
-        if (!buffer || !Buffer.isBuffer(buffer)) {
-          const errMsg = lastError?.message || 'Viewonce not available on this device';
-          return reply(`_*𝌫 VV Error: ${errMsg}*_`);
-        }
-
-        if (mediaObj && mediaObj.viewOnce) delete mediaObj.viewOnce;
-
-        const ext = mediaType === 'image' ? 'jpg' : mediaType === 'video' ? 'mp4' : 'ogg';
+        const voData = await decryptAndDownloadMedia(targetMsg);
+        const ext = voData.type === 'image' ? 'jpg' : voData.type === 'video' ? 'mp4' : 'ogg';
         tmpFile = path.join(os.tmpdir(), `legend_vv_${crypto.randomBytes(8).toString('hex')}.${ext}`);
-        fs.writeFileSync(tmpFile, buffer);
+        fs.writeFileSync(tmpFile, voData.buffer);
 
         await sock.sendMessage(m.key.remoteJid, {
-          [mediaType]: { url: tmpFile },
-          caption: mediaObj.caption || quoted.caption || ''
+          [voData.type]: { url: tmpFile },
+          caption: voData.caption || quoted.caption || ''
         }, { quoted: m });
       } catch (err) {
         console.error('VV engine error:', err);

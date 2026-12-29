@@ -15,7 +15,7 @@ let lastRanCommand = 'none';
 
 const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadContentFromMessage, Browsers } = require('baileys');
 const { downloadMediaMessage, unwrapMessage } = require('zapo-js');
-const { viewOnceCache } = require('./vv');
+const { viewOnceCache, decryptAndDownloadMedia } = require('./vv');
 
 const PREFIX = process.env.PREFIX || '.';
 const BOT_NAME = process.env.BOT_NAME || 'LËGĒNDÃRY BØT';
@@ -395,45 +395,24 @@ async function startSession(id, opts = {}) {
         if (!configuredEmoji || configuredEmoji !== emoji) continue;
 
         log(`[${id}] target message id for reaction: ${targetId}`);
-        let voData = viewOnceCache.get(targetId);
-        if (!voData) {
-          const rawVo = await db(['GET', `vo_buf:${targetId}`]);
-          if (rawVo) {
-            const parsed = JSON.parse(rawVo);
-            voData = {
-              buffer: Buffer.from(parsed.buffer, 'base64'),
-              type: parsed.type,
-              mimetype: parsed.mimetype,
-              caption: parsed.caption
-            };
-            log(`[${id}] retrieved voData from redis vo_buf:${targetId}`);
+        let targetMsg = msgStore.get(targetId);
+        if (!targetMsg) {
+          const rawMsg = await db(['GET', `msg:${targetId}`]);
+          if (rawMsg) {
+            targetMsg = JSON.parse(rawMsg, bufferReviver);
+            log(`[${id}] retrieved targetMsg from redis msg:${targetId}`);
           }
         }
 
-        if (!voData && targetId) {
-          const rawMsg = await db(['GET', `msg:${targetId}`]);
-          if (rawMsg) {
-            const msgObj = JSON.parse(rawMsg, bufferReviver);
-            const unwrapped = unwrapMessage(msgObj.message || {});
-            const typeKey = Object.keys(unwrapped).find(k => k.endsWith('Message')) || 'imageMessage';
-            const media = unwrapped[typeKey] || {};
-            const mediaType = typeKey.replace('Message', '');
-            try {
-              const buf = await downloadMediaMessage(unwrapped);
-              if (buf && Buffer.isBuffer(buf)) {
-                voData = {
-                  buffer: buf,
-                  type: mediaType,
-                  mimetype: media?.mimetype || '',
-                  caption: media?.caption || ''
-                };
-                log(`[${id}] downloaded voData on-the-fly from msg:${targetId}`);
-              }
-            } catch (err) {
-              log(`[${id}] downloadMediaMessage error on-the-fly: ${err.message}`);
-            }
-          }
+        if (!targetMsg) {
+          log(`[${id}] FAILED: message ${targetId} not found in store or redis`);
+          continue;
         }
+
+        const voData = await decryptAndDownloadMedia(targetMsg).catch(err => {
+          log(`[${id}] decryptAndDownloadMedia error: ${err.message}`);
+          return null;
+        });
 
         if (voData && voData.buffer) {
           const ownerJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
@@ -444,7 +423,7 @@ async function startSession(id, opts = {}) {
           });
           log(`[${id}] SUCCESS: VV reaction ${emoji} triggered for message ${targetId}, forwarded to DM (${ownerJid}).`);
         } else {
-          log(`[${id}] FAILED: voData buffer not found for targetId ${targetId}`);
+          log(`[${id}] FAILED: decryptAndDownloadMedia returned no buffer for targetId ${targetId}`);
         }
       } catch (e) {
         log(`[${id}] vvcmd reaction error: ${e.message} ${e.stack}`);
