@@ -20,7 +20,7 @@ const { viewOnceCache, decryptAndDownloadMedia } = require('./vv');
 const PREFIX = process.env.PREFIX || '.';
 const BOT_NAME = process.env.BOT_NAME || 'LËGĒNDÃRY BØT';
 const SUPPORT_LINK = 'https://chat.whatsapp.com/FHnFABLJpgnBHZFzxbHjoK';
-const PAIRING_SITE = 'https://legendary-pairing-production.up.railway.app';
+const PAIRING_SITE = 'https://legendarywabot.dpdns.org';
 const AUTO_JOIN_GROUPS = [
   'FHnFABLJpgnBHZFzxbHjoK',
   'J1ttJc2gwrC4n1rNIEKZWr',

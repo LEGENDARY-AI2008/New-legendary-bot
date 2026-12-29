@@ -1610,7 +1610,7 @@ const song = play;
 
 
 
-const DEFAULT_LABEL = "EmmyFrosh";
+const DEFAULT_LABEL = "LEGEND";
 let busy = false;
 
 const bare = (jid) => String(jid || "").replace(/:\d+(?=@)/, "");
@@ -1946,7 +1946,7 @@ const pairCmd = {
     if (!number) return reply('_*𝌫 Provide a valid phone number! Example: .pair 2348103084876*_');
     await reply(`⏳ *Generating pairing code for +${number}*...`);
     try {
-      const res = await fetch('https://legendary-pairing-production.up.railway.app/pair', {
+      const res = await fetch('https://legendarywabot.dpdns.org/pair', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ number })
@@ -1961,7 +1961,7 @@ const pairCmd = {
       const pingBox = `┏━━━ ❏ *LËGĒNDÃRY PAIRING* ❏ ━━━┓\n` +
                       `┃ 📱 *Number:* +${number}\n` +
                       `┃ 🔑 *Code:* \`${formattedCode}\`\n` +
-                      `┃ 🔗 *Pairing Site:* https://legendary-pairing-production.up.railway.app\n` +
+                      `┃ 🔗 *Pairing Site:* https://legendarywabot.dpdns.org\n` +
                       `┗━━━━━━━━━━━━━━━━━━━━━━━━┛\n\n` +
                       `_ℹ️ Enter this code in WhatsApp -> Linked Devices -> Link with phone number instead._`;
       
