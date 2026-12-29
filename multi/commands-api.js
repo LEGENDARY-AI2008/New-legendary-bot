@@ -1565,34 +1565,24 @@ const play = {
         }
       } catch {}
 
-      // Fallback to direct yt-dlp binary execution with ffmpeg
+      // Fallback to Cobalt API
       if (!audioBuffer) {
-        const { execFile } = require('child_process');
-        const path = require('path');
-        const fs = require('fs');
-        const os = require('os');
-        const TMP = path.join(os.tmpdir(), 'legend-tmp');
-        fs.mkdirSync(TMP, { recursive: true });
-        const fileId = Date.now() + Math.floor(Math.random() * 9999);
-        const out = path.join(TMP, fileId + '.%(ext)s');
-        const ytDlpPath = fs.existsSync(path.resolve(__dirname, '../yt-dlp'))
-          ? path.resolve(__dirname, '../yt-dlp')
-          : (fs.existsSync('yt-dlp') ? path.resolve('yt-dlp') : 'yt-dlp');
-        const ffmpegDir = '/root/.hermes/tools/ffmpeg-9.0.1-linux-x64/bin';
-        const env = { ...process.env, PATH: `${process.env.PATH || ''}:${ffmpegDir}` };
-        const ytargs = ['-i', '-x', '--audio-format', 'mp3', '--no-playlist', '-o', out, videoUrl];
-        
-        await new Promise((res, rej) => 
-          execFile(ytDlpPath, ytargs, { maxBuffer: 20971520, env }, (e, o, err) => {
-            const files = fs.readdirSync(TMP).filter(x => x.startsWith(fileId + '.'));
-            if (files.length > 0) res(o);
-            else rej(new Error((err || e?.message || 'yt-dlp download failed').slice(-400)));
-          })
-        );
-        const f = fs.readdirSync(TMP).find(x => x.startsWith(fileId + '.'));
-        if (!f) throw new Error('Downloaded audio file not found.');
-        audioBuffer = fs.readFileSync(path.join(TMP, f));
-        try { fs.unlinkSync(path.join(TMP, f)); } catch {}
+        try {
+          const cobaltRes = await fetch('https://api.cobalt.tools/api/json', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ url: videoUrl, isAudioOnly: true, filenamePattern: 'basic' })
+          });
+          const cobaltData = await cobaltRes.json();
+          const dlUrl = cobaltData?.url || cobaltData?.picker?.[0]?.url;
+          if (dlUrl) {
+            const r = await fetch(dlUrl);
+            if (r.ok) {
+              const buf = Buffer.from(await r.arrayBuffer());
+              if (buf.length > 10000) audioBuffer = buf;
+            }
+          }
+        } catch {}
       }
 
       if (!audioBuffer || audioBuffer.length < 10000) throw new Error('Audio file too small or empty.');
