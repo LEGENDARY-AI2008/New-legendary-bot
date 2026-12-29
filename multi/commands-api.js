@@ -1941,21 +1941,31 @@ const news = bbcnews;
 
 const pairCmd = {
   cat: 'Tools', desc: 'Generate WhatsApp pairing code: .pair <phone number>',
-  run: async ({ args, reply }) => {
+  run: async ({ args, reply, sock }) => {
     let number = args.join('').replace(/[^0-9]/g, '');
     if (!number) return reply('_*𝌫 Provide a valid phone number! Example: .pair 2348103084876*_');
     await reply(`⏳ *Generating pairing code for +${number}*...`);
     try {
-      const res = await fetch('https://legendarywabot.dpdns.org/pair', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ number })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.code) {
-        throw new Error(data.error || 'Failed to generate code from server.');
+      let code = null;
+      if (sock && typeof sock.requestPairingCode === 'function') {
+        try {
+          code = await sock.requestPairingCode(number);
+        } catch {}
       }
-      const code = data.code;
+      if (!code) {
+        const res = await fetch('https://legendarywabot.dpdns.org/pair', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ number })
+        });
+        const data = await res.json();
+        if (res.ok && data.code) {
+          code = data.code;
+        }
+      }
+      if (!code) {
+        throw new Error('Failed to generate pairing code.');
+      }
       const formattedCode = code.match(/.{1,4}/g)?.join('-') || code;
 
       const pingBox = `┏━━━ ❏ *LËGĒNDÃRY PAIRING* ❏ ━━━┓\n` +
