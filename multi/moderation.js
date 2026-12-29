@@ -222,13 +222,11 @@ const pin = {
       return reply('Reply to the message you want to pin with .pin');
     }
     try {
-      const baileys = require('baileys');
-      const proto = baileys.proto;
       const duration = parseInt(args[0]) || 86400 * 7;
       await sock.relayMessage(ctx.jid, {
         protocolMessage: {
           key: quoted.key,
-          type: proto.ProtocolMessage.Type.PIN_IN_CHAT || 10,
+          type: 10,
           pinInChat: {
             type: 1,
             time: duration
@@ -252,12 +250,10 @@ const unpin = {
       return reply('Reply to the message you want to unpin with .unpin');
     }
     try {
-      const baileys = require('baileys');
-      const proto = baileys.proto;
       await sock.relayMessage(ctx.jid, {
         protocolMessage: {
           key: quoted.key,
-          type: proto.ProtocolMessage.Type.PIN_IN_CHAT || 10,
+          type: 10,
           pinInChat: {
             type: 2
           }
