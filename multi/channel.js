@@ -37,7 +37,11 @@ module.exports = {
 
       try {
         const apiUrl = `https://api.omegatech.app/api/Fun/Rch?action=react&url=${enc(channelUrl)}&emoji=${enc(emoji)}`;
-        const d = await getJson(apiUrl);
+        const res = await fetch(apiUrl, sig ? { signal: sig(TIMEOUT_MS) } : {});
+        if (!res.ok) {
+          return reply(`❌ Channel reaction service is currently offline (HTTP ${res.status}). Please try again later.`);
+        }
+        const d = await res.json();
         if (d && d.success) {
           await reply(`✅ Reaction (${emoji}) sent successfully to channel post!\nChannel: ${d.data?.channel?.name || 'WhatsApp Channel'}`);
         } else {
@@ -45,7 +49,7 @@ module.exports = {
         }
       } catch (e) {
         console.error('react error:', e.message);
-        await reply('❌ Error connecting to channel reaction API.');
+        await reply('❌ Channel reaction API is currently unreachable (Service offline).');
       }
     }
   },
@@ -63,7 +67,11 @@ module.exports = {
 
       try {
         const apiUrl = `https://api.omegatech.app/api/Fun/Rch?action=vote&url=${enc(channelUrl)}&version=v1&option=${enc(option)}`;
-        const d = await getJson(apiUrl);
+        const res = await fetch(apiUrl, sig ? { signal: sig(TIMEOUT_MS) } : {});
+        if (!res.ok) {
+          return reply(`❌ Channel vote service is currently offline (HTTP ${res.status}). Please try again later.`);
+        }
+        const d = await res.json();
         if (d && d.success) {
           await reply(`✅ Vote (Option ${option}) submitted/queued successfully!`);
         } else {
@@ -71,7 +79,7 @@ module.exports = {
         }
       } catch (e) {
         console.error('vote error:', e.message);
-        await reply('❌ Error connecting to channel vote API.');
+        await reply('❌ Channel vote API is currently unreachable (Service offline).');
       }
     }
   },
