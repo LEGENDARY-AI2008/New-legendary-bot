@@ -496,7 +496,6 @@ const MOTIVATION = [
 const TEXT_COMMANDS = [
   { name: 'rules', reply: 'Group rules: respect everyone, no spam, no insults. Admins decide the rest.' },
   { name: 'about', reply: `${'LËGĒNDÃRY BØT'} — a WhatsApp bot for groups and fun. Type .menu to see commands.\n\n🤖 Get your bot at: ${PAIRING_SITE}` },
-  { name: 'pair', reply: `🤖 *LËGĒNDÃRY BØT — PAIRING SITE*\n\nTo pair your own bot session, visit:\n${PAIRING_SITE}` },
   { name: 'thanks', reply: 'You are welcome! 🙏' },
   { name: 'goodmorning', reply: 'Good morning! ☀️ Have a blessed day.' },
   { name: 'goodnight', reply: 'Good night! 🌙 Rest well.' },
