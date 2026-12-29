@@ -1575,7 +1575,9 @@ const play = {
         fs.mkdirSync(TMP, { recursive: true });
         const fileId = Date.now() + Math.floor(Math.random() * 9999);
         const out = path.join(TMP, fileId + '.%(ext)s');
-        const ytDlpPath = path.join(process.cwd(), 'yt-dlp');
+        const ytDlpPath = fs.existsSync(path.resolve(__dirname, '../yt-dlp'))
+          ? path.resolve(__dirname, '../yt-dlp')
+          : (fs.existsSync('yt-dlp') ? path.resolve('yt-dlp') : 'yt-dlp');
         const ffmpegDir = '/root/.hermes/tools/ffmpeg-9.0.1-linux-x64/bin';
         const env = { ...process.env, PATH: `${process.env.PATH || ''}:${ffmpegDir}` };
         const ytargs = ['-i', '-x', '--audio-format', 'mp3', '--no-playlist', '-o', out, videoUrl];
