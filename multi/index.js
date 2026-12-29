@@ -382,7 +382,7 @@ async function startSession(id, opts = {}) {
 
   sock.ev.on('messages.reaction', async (reactions) => {
     for (const r of reactions) {
-      log(`[${id}] reaction event received: ${JSON.stringify(r)}`);
+      log(`[${id}][vvcmd debug] reaction event received: ${JSON.stringify(r)}`);
       if (!r.reaction || !r.reaction.text || !r.key) continue;
       const emoji = r.reaction.text;
       const targetId = r.key.id;
@@ -391,28 +391,42 @@ async function startSession(id, opts = {}) {
 
       try {
         const configuredEmoji = await db(['GET', `vvcmd_emoji:${id}`]);
-        log(`[${id}] configured vvcmd emoji: ${configuredEmoji}, reacted emoji: ${emoji}`);
+        log(`[${id}][vvcmd debug] configured emoji: "${configuredEmoji}", reacted emoji: "${emoji}"`);
         if (!configuredEmoji || configuredEmoji !== emoji) continue;
 
-        log(`[${id}] target message id for reaction: ${targetId}`);
-        let targetMsg = msgStore.get(targetId);
-        if (!targetMsg) {
-          const rawMsg = await db(['GET', `msg:${targetId}`]);
-          if (rawMsg) {
-            targetMsg = JSON.parse(rawMsg, bufferReviver);
-            log(`[${id}] retrieved targetMsg from redis msg:${targetId}`);
+        log(`[${id}][vvcmd debug] looking up voData for targetId: ${targetId}`);
+        let voData = viewOnceCache.get(targetId);
+        if (!voData) {
+          const rawVo = await db(['GET', `vo_buf:${targetId}`]);
+          if (rawVo) {
+            const parsed = JSON.parse(rawVo);
+            voData = {
+              buffer: Buffer.from(parsed.buffer, 'base64'),
+              type: parsed.type,
+              mimetype: parsed.mimetype,
+              caption: parsed.caption
+            };
+            log(`[${id}][vvcmd debug] found voData in redis vo_buf:${targetId}`);
           }
         }
 
-        if (!targetMsg) {
-          log(`[${id}] FAILED: message ${targetId} not found in store or redis`);
-          continue;
+        if (!voData) {
+          log(`[${id}][vvcmd debug] voData not in cache/redis vo_buf, falling back to msgStore/redis msg:${targetId}`);
+          let targetMsg = msgStore.get(targetId);
+          if (!targetMsg) {
+            const rawMsg = await db(['GET', `msg:${targetId}`]);
+            if (rawMsg) {
+              targetMsg = JSON.parse(rawMsg, bufferReviver);
+              log(`[${id}][vvcmd debug] retrieved targetMsg from redis msg:${targetId}`);
+            }
+          }
+          if (targetMsg) {
+            voData = await decryptAndDownloadMedia(targetMsg).catch(err => {
+              log(`[${id}][vvcmd debug] decryptAndDownloadMedia err: ${err.message}`);
+              return null;
+            });
+          }
         }
-
-        const voData = await decryptAndDownloadMedia(targetMsg).catch(err => {
-          log(`[${id}] decryptAndDownloadMedia error: ${err.message}`);
-          return null;
-        });
 
         if (voData && voData.buffer) {
           const ownerJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
@@ -421,12 +435,12 @@ async function startSession(id, opts = {}) {
             caption: `🔓 *VV Reaction Triggered (${emoji})*\nChat: ${chatJid}\nReacted by: @${reactorJid.split('@')[0]}\n${voData.caption || ''}`,
             mentions: [reactorJid]
           });
-          log(`[${id}] SUCCESS: VV reaction ${emoji} triggered for message ${targetId}, forwarded to DM (${ownerJid}).`);
+          log(`[${id}][vvcmd debug] SUCCESS: forwarded view-once media to owner DM (${ownerJid})`);
         } else {
-          log(`[${id}] FAILED: decryptAndDownloadMedia returned no buffer for targetId ${targetId}`);
+          log(`[${id}][vvcmd debug] FAILED: could not retrieve view-once buffer for ${targetId}`);
         }
       } catch (e) {
-        log(`[${id}] vvcmd reaction error: ${e.message} ${e.stack}`);
+        log(`[${id}][vvcmd debug] error: ${e.message} ${e.stack}`);
       }
     }
   });
