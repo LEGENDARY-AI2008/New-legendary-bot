@@ -1971,7 +1971,7 @@ const pairCmd = {
             footer: 'LËGĒNDÃRY BØT V8.2',
             nativeFlow: {
               buttons: [
-                { type: 'quick_reply', id: `copy_${code}`, text: '📋 Copy Code' },
+                { type: 'cta_copy', text: '📋 Copy Code', code: code },
                 { type: 'cta_url', text: '🔗 Open Pairing Site', url: 'https://legendarywabot.dpdns.org' }
               ]
             }
