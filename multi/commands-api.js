@@ -810,7 +810,26 @@ const dbinary = {
       await reply(`📝 *Binary Decode*\n\n${text}`);
     } catch { await reply('_Invalid binary input_'); }
   }
+}
+
+const getdevice = {
+  cat: 'Tools', desc: 'Get device of sender or quoted message (.getdevice)',
+  run: async ({ m, quoted, reply }) => {
+    try {
+      const id = quoted?.key?.id || m.key?.id || '';
+      let device = 'unknown';
+      if (id.startsWith('3A')) device = 'ios';
+      else if (id.startsWith('3EB')) device = 'web';
+      else if (id.startsWith('BAE')) device = 'android';
+      else if (id.length > 20) device = 'android';
+      await reply(`📱 *Device Type:* *${device}*`);
+    } catch (e) {
+      await reply('❌ Could not determine device: ' + e.message);
+    }
+  }
 };
+const device = getdevice;
+;
 
 const morse = {
   cat: 'Tools', desc: 'Encode text to morse code (.morse hello)',
@@ -2384,7 +2403,8 @@ module.exports = {
   // Knowledge
   trivia, mathquiz, capitalquiz, acronym, mathsolve,
   // Extra Ported Commands
-  password, uuidGen, b64enc, b64dec, loremGen, hashGen, textToBinary, leetSpeak,
+  password, uuidGen, b64enc, b64dec,
+  getdevice, device, loremGen, hashGen, textToBinary, leetSpeak,
   textReverse, mockText, vaporwaveText, shuffleWords, rollDice, calcExpr,
   pair, morseCode, reverseWords, slugifyText,
 };
