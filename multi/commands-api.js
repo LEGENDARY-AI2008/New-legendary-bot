@@ -1962,10 +1962,25 @@ const pairCmd = {
                       `┃ 📱 *Number:* +${number}\n` +
                       `┃ 🔑 *Code:* \`${code}\`\n` +
                       `┃ 🔗 *Pairing Site:* https://legendarywabot.dpdns.org\n` +
-                      `┗━━━━━━━━━━━━━━━━━━━━━━━━┛\n\n` +
-                      `_ℹ️ Tap the code above to copy, or enter it in WhatsApp -> Linked Devices -> Link with phone number instead._`;
-      
-      await reply(pingBox);
+                      `┗━━━━━━━━━━━━━━━━━━━━━━━━┛`;
+
+      try {
+        await sock.sendMessage(m.key.remoteJid, {
+          interactive: {
+            body: pingBox,
+            footer: 'LËGĒNDÃRY BØT V8.2',
+            nativeFlow: {
+              buttons: [
+                { type: 'quick_reply', id: `copy_${code}`, text: '📋 Copy Code' },
+                { type: 'cta_url', text: '🔗 Open Pairing Site', url: 'https://legendarywabot.dpdns.org' }
+              ]
+            }
+          }
+        }, { quoted: m });
+      } catch (err) {
+        log(`interactive message failed, falling back to text: ${err.message}`);
+        await reply(pingBox + `\n\n_ℹ️ Enter this code in WhatsApp -> Linked Devices -> Link with phone number instead._`);
+      }
     } catch (e) {
       await reply(`❌ Pairing code generation failed: ${e.message}`);
     }
