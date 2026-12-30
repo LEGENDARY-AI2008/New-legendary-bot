@@ -2299,5 +2299,5 @@ module.exports = {
   // Extra Ported Commands
   password, uuidGen, b64enc, b64dec, loremGen, hashGen, textToBinary, leetSpeak,
   textReverse, mockText, vaporwaveText, shuffleWords, rollDice, calcExpr,
-  morseCode, reverseWords, slugifyText,
+  pair, morseCode, reverseWords, slugifyText,
 };
