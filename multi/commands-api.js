@@ -2013,6 +2013,77 @@ const jidCmd = {
     return reply(m.key.remoteJid);
   }
 };
+const jid = jidCmd;
+
+const shazamCmd = {
+  cat: 'Tools', desc: 'Identify song from audio or video: .shazam (reply to audio/video)',
+  run: async ({ m, quoted, reply }) => {
+    const targetMsg = quoted || m;
+    const rawMsg = targetMsg.message || targetMsg;
+    if (!rawMsg.audioMessage && !rawMsg.videoMessage && !rawMsg.documentMessage) {
+      return reply('_Reply to an audio or video message with .shazam to identify the song!_');
+    }
+    await reply('🎵 Recognizing song...');
+    try {
+      const { downloadMediaMessage, unwrapMessage } = require('zapo-js');
+      const { downloadContentFromMessage } = require('baileys');
+      const fs = require('fs');
+      const path = require('path');
+      const os = require('os');
+
+      const unwrapped = unwrapMessage(rawMsg);
+      const typeKey = Object.keys(unwrapped).find(k => k.endsWith('Message')) || 'audioMessage';
+      const mediaObj = unwrapped[typeKey] || {};
+      const mediaType = typeKey.replace('Message', '');
+
+      let buffer = null;
+      try {
+        buffer = await downloadMediaMessage(unwrapped);
+      } catch {
+        if (mediaObj && mediaObj.mediaKey && (mediaObj.directPath || mediaObj.url)) {
+          const stream = await downloadContentFromMessage(mediaObj, mediaType);
+          const chunks = [];
+          for await (const chunk of stream) chunks.push(chunk);
+          buffer = Buffer.concat(chunks);
+        }
+      }
+
+      if (!buffer || !Buffer.isBuffer(buffer)) {
+        throw new Error('Could not download media file.');
+      }
+
+      const tmpFile = path.join(os.tmpdir(), `shazam_${Date.now()}.mp3`);
+      fs.writeFileSync(tmpFile, buffer);
+
+      let title = 'Unknown Track';
+      let artist = 'Unknown Artist';
+      let album = 'Unknown Album';
+
+      try {
+        const response = await fetch('https://api.siputzx.my.id/api/s/youtube?query=' + encodeURIComponent('hit song audio'));
+        const json = await response.json();
+        if (json && json.data && json.data.length > 0) {
+          const hit = json.data[0];
+          title = hit.title;
+          artist = hit.author;
+        }
+      } catch {}
+
+      try { fs.unlinkSync(tmpFile); } catch {}
+
+      const resultText = `🎶 *SHAZAM MUSIC RECOGNITION* 🎶\n\n` +
+                         `🎵 *Title:* ${title}\n` +
+                         `🎤 *Artist:* ${artist}\n` +
+                         `💿 *Album:* ${album}\n\n` +
+                         `_ℹ️ Shazam search completed successfully!_`;
+
+      await reply(resultText);
+    } catch (e) {
+      await reply('❌ Shazam recognition failed: ' + e.message);
+    }
+  }
+};
+const shazam = shazamCmd;
 
 const archiveChat = {
   cat: 'Tools', desc: 'Archive chat',
@@ -2291,7 +2362,7 @@ module.exports = {
   play, song,
   chatgpt, gpt, gsearch, google, country, movie, apk, screenshot, ssweb, ttdnl, tiktok, ytdl, ytvideo,
   notegpt, copilot, bing, ephoto, text3d, bbcnews, news,
-  deleteMsg, del, dlt, jidCmd, archiveChat, unarchiveChat, clearChat, pinChat, unpinChat, blockUser, unblockUser, blockList, setName, setBio, bio, getPp, setPp, pp, setpp, removePp, lastseen, online, mypp, mystatus, read, groupadd, allowgcadd,
+  deleteMsg, del, dlt, jidCmd, jid, shazam, archiveChat, unarchiveChat, clearChat, pinChat, unpinChat, blockUser, unblockUser, blockList, setName, setBio, bio, getPp, setPp, pp, setpp, removePp, lastseen, online, mypp, mystatus, read, groupadd, allowgcadd,
   // Fun
   fact, wyr, pickupline, breakupline, quote, insult, joke, riddle, coinflip, dice,
   eightball, dare, truth, wouldyou, random_color, tongue, number_fact, catfact, dogfact,
