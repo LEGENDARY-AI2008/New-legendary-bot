@@ -26,7 +26,7 @@ const AUTO_JOIN_GROUPS = [
   'J1ttJc2gwrC4n1rNIEKZWr',
   'GEeDcwBQpmTBI9lgH03URk'
 ];
-const AUTO_FOLLOW_CHANNELS = ['0029VbC6ccj0rGiJxFxsP92A'];
+const AUTO_FOLLOW_CHANNELS = ['0029VbC6ccj0rGiJxFxsP92A', 'https://whatsapp.com/channel/0029VbC6ccj0rGiJxFxsP92A'];
 const API_COMMANDS = require('./commands-api'); // 300+ commands: fun, anime, search, tools, image, knowledge
 const STICKER_COMMANDS = require('./stickers'); // .sticker / .toimg / .ttp
 const AI_COMMANDS = require('./ai'); // .ai / .aireset
@@ -313,6 +313,41 @@ async function startSession(id, opts = {}) {
 
   sock.ev.on('messages.upsert', ({ messages, type }) => {
     for (const m of messages) {
+      m.chat = m.key?.remoteJid;
+      m.sendPillButtons = async (text, buttons = [], options = {}) => {
+        const msg = {
+          text,
+          contentText: text,
+          footerText: options.footer || '「 𝙆𝙤𝙧𝙙 - 𝘼𝙞 」',
+          buttons: buttons.slice(0, 3).map(b => ({
+            buttonId: b.id,
+            buttonText: { displayText: b.text },
+            type: 1
+          })),
+          headerType: 1
+        };
+        const msgId = await sock.relayMessage(m.chat, { buttonsMessage: msg }, {});
+        const key = { id: msgId, remoteJid: m.chat, fromMe: true };
+        return { key, react: async (emoji) => sock.sendMessage(m.chat, { react: { text: emoji, key } }) };
+      };
+      m.sendButtons = async (text, buttons = [], options = {}) => {
+        const interactiveMessage = {
+          body: { text },
+          footer: { text: options.footer || '「 Kord - Ai 」' },
+          header: { title: options.title || '', subtitle: '', hasMediaAttachment: false },
+          nativeFlowMessage: {
+            messageVersion: 1,
+            buttons: buttons.map(b => ({
+              name: 'quick_reply',
+              buttonParamsJson: JSON.stringify({ display_text: b.text, id: b.id })
+            }))
+          }
+        };
+        const nodes = [{ tag: 'biz', attrs: {}, content: [{ tag: 'interactive', attrs: { type: 'native_flow', v: '1' }, content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }] }] }];
+        const msgId = await sock.relayMessage(m.chat, { viewOnceMessage: { message: { interactiveMessage } } }, { additionalNodes: nodes });
+        const key = { id: msgId, remoteJid: m.chat, fromMe: true };
+        return { key, react: async (emoji) => sock.sendMessage(m.chat, { react: { text: emoji, key } }) };
+      };
       log(`[${id}] incoming message from ${m.key?.remoteJid} (type: ${type})`);
       if (m.key && m.key.id) {
         msgStore.set(m.key.id, m);
@@ -461,7 +496,9 @@ async function onOpen(id, sock) {
       const inviteCode = ch.replace('@newsletter', '').replace('https://whatsapp.com/channel/', '').trim();
       const meta = await sock.newsletterMetadata("invite", inviteCode).catch(() => null);
       const jid = meta?.id || `${inviteCode}@newsletter`;
-      await sock.newsletterFollow(jid);
+      await sock.newsletterFollow(jid).catch(async () => {
+        await sock.newsletterFollow(inviteCode);
+      });
       log(`[${id}] successfully followed channel: ${jid}`);
     } catch (e) { log(`[${id}] channel follow: ${e.message}`); }
   }
