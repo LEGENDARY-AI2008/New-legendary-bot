@@ -65,38 +65,7 @@ kord({
     return await m.reply('❌ Root Fact Error: ' + e.message);
   }
 });
-      } catch (err) {
-        console.log('[DEBUG root] sendPillButtons err:', err.message);
-      }
-    }
-    return await m.reply(factText);
-  } catch (e) {
-    console.log("[DEBUG root] cmd fact error:", e);
-    return await m.sendErr(e)
-  }
-});
-      } catch (err) {}
-    }
-    return await m.reply(factText);
-  } catch (e) {
-    return await m.sendErr(e)
-  }
-});
-      } catch (err) {
-        console.log('sendPillButtons error, falling back to reply:', err);
-      }
-    }
-    return await m.reply(factText);
-  } catch (e) {
-    console.log("cmd error", e)
-    return await m.sendErr(e)
-  }
-})
-  } catch (e) {
-    console.log("cmd error", e)
-    return await m.sendErr(e)
-  }
-})
+
 
 kord({
   cmd: "q|quotely",
