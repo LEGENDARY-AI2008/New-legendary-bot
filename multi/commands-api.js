@@ -29,26 +29,46 @@ const enc = encodeURIComponent;
 
 const fact = {
   cat: 'Fun', desc: 'get random fact',
-  run: async ({ m, reply }) => {
+  run: async ({ reply }) => {
     try {
       let factText = '';
       try {
-        const d = await getJson('https://uselessfacts.jsph.pl/random.json?language=en');
-        factText = d.text;
-      } catch (err1) {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 4000);
+        const res = await fetch('https://uselessfacts.jsph.pl/random.json?language=en', { signal: controller.signal });
+        clearTimeout(timeoutId);
+        if (res.ok) {
+          const d = await res.json();
+          factText = d.text;
+        }
+      } catch (e1) {}
+
+      if (!factText) {
         try {
-          const d2 = await getJson('https://catfact.ninja/fact');
-          factText = d2.fact;
-        } catch (err2) {
-          factText = 'Fallback Fact: Honey never spoils.';
-        }
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 4000);
+          const res2 = await fetch('https://catfact.ninja/fact', { signal: controller.signal });
+          clearTimeout(timeoutId);
+          if (res2.ok) {
+            const d2 = await res2.json();
+            factText = d2.fact;
+          }
+        } catch (e2) {}
       }
+
+      const fallbackFacts = [
+        "Honey never spoils. Archaeologists have found pots of honey in ancient Egyptian tombs that are over 3,000 years old and still edible.",
+        "Bananas are curved because they grow towards the sun against gravity in a process called negative geotropism.",
+        "A group of flamingos is called a flamboyance.",
+        "Octopuses have three hearts and blue blood.",
+        "Wombat poop is cube-shaped."
+      ];
+
+      if (!factText) {
+        factText = fallbackFacts[Math.floor(Math.random() * fallbackFacts.length)];
+      }
+
       const text = "```┏ FACT ┓```\n\n" + "```" + factText + "```";
-      try {
-        if (typeof m.sendPillButtons === 'function') {
-          return await m.sendPillButtons(text, [{ id: `${process.env.PREFIX || '.'}fact`, text: '🔄 Another' }], { title: 'Fact' });
-        }
-      } catch (btnErr) {}
       return await reply(text);
     } catch (e) {
       return await reply('❌ Fact Error: ' + e.message);
@@ -2263,20 +2283,20 @@ const getPp = {
   }
 };
 
+const { decryptAndDownloadMedia } = require('./vv');
+
 const setPp = {
   cat: 'Tools', desc: 'Changes profile pic to replied photo',
-  run: async ({ m, quoted, reply, downloadContent, sock }) => {
-    const node = m.message?.imageMessage || quoted?.message?.imageMessage;
-    if (!node) return reply('_Reply to a picture_');
+  run: async ({ m, quoted, reply, sock }) => {
+    const targetMsg = quoted || m;
+    if (!targetMsg) return reply('_Reply to a picture_');
     try {
-      const stream = await downloadContent(node, 'image');
-      const chunks = [];
-      for await (const chunk of stream) chunks.push(chunk);
-      const buffer = Buffer.concat(chunks);
-      await sock.updateProfilePicture(sock.user.id, buffer);
+      const voData = await decryptAndDownloadMedia(targetMsg);
+      if (!voData || !voData.buffer) throw new Error('Could not download media');
+      await sock.updateProfilePicture(sock.user.id, voData.buffer);
       await reply('_Profile pic changed_');
     } catch (e) {
-      await reply('❌ ' + e.message);
+      await reply('❌ Error saving bot picture: ' + e.message);
     }
   }
 };
