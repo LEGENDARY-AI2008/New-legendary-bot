@@ -182,7 +182,7 @@ const audiosticker = {
       try {
         await execFileAsync(ffmpegPath, [
           '-y', '-i', inputPath,
-          '-vn', '-c:a', 'libopus', '-b:a', '32k', '-ac', '1', '-t', '30',
+          '-vn', '-c:a', 'libopus', '-b:a', '32k', '-ac', '1', '-t', '30', '-f', 'ogg',
           audioPath
         ], { timeout: 30000, maxBuffer: 10 * 1024 * 1024 });
         if (fs.existsSync(audioPath)) {
@@ -192,12 +192,11 @@ const audiosticker = {
       } catch {}
 
       const webpBuffer = fs.readFileSync(webpPath);
-      const branded = await brandSticker(webpBuffer);
 
       await sock.sendMessage(
         m.key.remoteJid,
         {
-          sticker: branded,
+          sticker: webpBuffer,
           ...(audioBuffer ? { sound: audioBuffer } : {})
         },
         { quoted: m }
