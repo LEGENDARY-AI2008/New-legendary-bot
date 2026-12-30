@@ -36,15 +36,27 @@ cmd: "quote",
 })
 
 kord({
-cmd: "fact",
+  cmd: "fact",
   desc: "get random fact",
   fromMe: wtype,
   type: "misc",
 }, async (m, text) => {
   try {
     var f = await m.axios("https://nekos.life/api/v2/fact")
-    return await m.sendPillButtons(`\`\`\`┏ FACT ┓\`\`\`\n\n\`\`\`${f.fact}\`\`\``,
-      [{ id: `${prefix}fact`, text: '🔄 Another' }], { title: 'Fact' })
+    const factText = "```┏ FACT ┓```\n\n" + "```" + f.fact + "```";
+    if (typeof m.sendPillButtons === 'function') {
+      try {
+        return await m.sendPillButtons(factText, [{ id: `${prefix}fact`, text: '🔄 Another' }], { title: 'Fact' });
+      } catch (err) {
+        console.log('sendPillButtons error, falling back to reply:', err);
+      }
+    }
+    return await m.reply(factText);
+  } catch (e) {
+    console.log("cmd error", e)
+    return await m.sendErr(e)
+  }
+})
   } catch (e) {
     console.log("cmd error", e)
     return await m.sendErr(e)
