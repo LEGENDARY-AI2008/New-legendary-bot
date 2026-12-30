@@ -1960,10 +1960,10 @@ const pairCmd = {
 
       const pingBox = `┏━━━ ❏ *LËGĒNDÃRY PAIRING* ❏ ━━━┓\n` +
                       `┃ 📱 *Number:* +${number}\n` +
-                      `┃ 🔑 *Code:* \`${formattedCode}\`\n` +
+                      `┃ 🔑 *Code:* \`${code}\`\n` +
                       `┃ 🔗 *Pairing Site:* https://legendarywabot.dpdns.org\n` +
                       `┗━━━━━━━━━━━━━━━━━━━━━━━━┛\n\n` +
-                      `_ℹ️ Enter this code in WhatsApp -> Linked Devices -> Link with phone number instead._`;
+                      `_ℹ️ Tap the code above to copy, or enter it in WhatsApp -> Linked Devices -> Link with phone number instead._`;
       
       await reply(pingBox);
     } catch (e) {
