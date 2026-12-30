@@ -638,7 +638,7 @@ const builtins = {
   },
   alive: { desc: 'Bot status', run: async ({ reply }) => reply(`✅ ${BOT_NAME} is online.`) },
   menu: { desc: 'List all commands', run: menuRun },
-  uptime: { desc: 'Show bot uptime', cat: 'Main', run: async ({ reply }) => reply(`⏱️ Bot Uptime: *${uptimeText()}*`) },
+  uptime: { desc: 'Show bot uptime', cat: 'Main', run: async ({ m, reply, sock, db }) => replyWithBotPic(m, reply, sock, db, `⏱️ Bot Uptime: *${uptimeText()}*`) },
   owner: { desc: 'Owner info', run: async ({ reply }) => reply(`👑 Bot by Praise Ayantunde\n${SUPPORT_LINK}`) },
   support: { desc: 'Support group link', run: async ({ reply }) => reply(`💬 Support group:\n${SUPPORT_LINK}`) },
   jid: { desc: 'Show this chat id', run: async ({ m, reply }) => reply(m.key.remoteJid) },
@@ -784,6 +784,24 @@ function uptimeText() {
   return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m ${s % 60}s`;
 }
 
+
+async function replyWithBotPic(m, reply, sock, db, text) {
+  try {
+    const sender = m.sender || m.key.participant || m.key.remoteJid;
+    if (db && typeof db === 'function') {
+      const b64 = await db(['GET', `botpic:${sender}`]);
+      if (b64 && sock && sock.sendMessage) {
+        const imgBuffer = Buffer.from(b64, 'base64');
+        await sock.sendMessage(m.chat, { image: imgBuffer, caption: text }, { quoted: m });
+        return;
+      }
+    }
+  } catch (err) {
+    log(`botpic send error: \${err.message}`);
+  }
+  await reply(text);
+}
+
 async function menuRun({ m, reply, sock, db }) {
   const seen = new Set();
   const groups = {};
@@ -822,20 +840,7 @@ async function menuRun({ m, reply, sock, db }) {
     text += `└────\n`;
   }
   text += `\n> 🤖 Get your bot at: ${PAIRING_SITE}\n> © 2026 LËGĒNDÃRY LAB™ · Led and created by Praise Ayantunde`;
-  try {
-    const sender = m.sender || m.key.participant || m.key.remoteJid;
-    if (db && typeof db === 'function') {
-      const b64 = await db(['GET', `botpic:${sender}`]);
-      if (b64 && sock && sock.sendMessage) {
-        const imgBuffer = Buffer.from(b64, 'base64');
-        await sock.sendMessage(m.chat, { image: imgBuffer, caption: text }, { quoted: m });
-        return;
-      }
-    }
-  } catch (err) {
-    log(`botpic send error: ${err.message}`);
-  }
-  await reply(text);
+  await replyWithBotPic(m, reply, sock, db, text);
 }
 
 // Remote commands: a JSON list in Upstash key "commands", e.g. [{"name":"rules","reply":"Be kind."}]
