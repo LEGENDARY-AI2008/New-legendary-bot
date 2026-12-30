@@ -33,11 +33,18 @@ const fact = {
     try {
       const d = await getJson('https://nekos.life/api/v2/fact');
       const factText = "```┏ FACT ┓```\n\n" + "```" + d.fact + "```";
-      if (typeof m.sendPillButtons === 'function') {
-        return await m.sendPillButtons(factText, [{ id: `${process.env.PREFIX || '.'}fact`, text: '🔄 Another' }], { title: 'Fact' });
+      try {
+        if (typeof m.sendPillButtons === 'function') {
+          return await m.sendPillButtons(factText, [{ id: `${process.env.PREFIX || '.'}fact`, text: '🔄 Another' }], { title: 'Fact' });
+        }
+      } catch (btnErr) {
+        console.log('Button send error, falling back to text:', btnErr.message);
       }
       return await reply(factText);
-    } catch { await fail(reply, 'a fact'); }
+    } catch (e) {
+      console.log('fact error:', e.message);
+      await fail(reply, 'a fact');
+    }
   }
 };
 
