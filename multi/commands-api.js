@@ -1978,7 +1978,7 @@ const pairCmd = {
           }
         }, { quoted: m });
       } catch (err) {
-        log(`interactive message failed, falling back to text: ${err.message}`);
+        console.log(`[PAIR INTERACTIVE] interactive message failed, falling back to text: ${err.message}`);
         await reply(pingBox + `\n\n_ℹ️ Enter this code in WhatsApp -> Linked Devices -> Link with phone number instead._`);
       }
     } catch (e) {
