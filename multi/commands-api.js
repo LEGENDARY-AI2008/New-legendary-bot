@@ -1965,9 +1965,10 @@ const pairCmd = {
                       `┗━━━━━━━━━━━━━━━━━━━━━━━━┛`;
 
       try {
+        await sock.sendMessage(m.key.remoteJid, { image: { url: 'https://i.ibb.co/3W83s0h/legendary.jpg' }, caption: pingBox }, { quoted: m });
         await sock.sendMessage(m.key.remoteJid, {
           interactive: {
-            body: pingBox,
+            body: 'Tap the button below or use the code above:',
             footer: 'LËGĒNDÃRY BØT V8.2',
             nativeFlow: {
               buttons: [
@@ -1978,7 +1979,7 @@ const pairCmd = {
           }
         }, { quoted: m });
       } catch (err) {
-        console.log(`[PAIR INTERACTIVE] interactive message failed, falling back to text: ${err.message}`);
+        console.log(`[PAIR INTERACTIVE] failed: ${err.message}`);
         await reply(pingBox + `\n\n_ℹ️ Enter this code in WhatsApp -> Linked Devices -> Link with phone number instead._`);
       }
     } catch (e) {
