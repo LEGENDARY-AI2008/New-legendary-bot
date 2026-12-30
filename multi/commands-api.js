@@ -30,35 +30,28 @@ const enc = encodeURIComponent;
 const fact = {
   cat: 'Fun', desc: 'get random fact',
   run: async ({ m, reply }) => {
-    console.log('[DEBUG multi] .fact triggered by:', m.sender, 'text:', m.text);
     try {
       let factText = '';
       try {
         const d = await getJson('https://uselessfacts.jsph.pl/random.json?language=en');
         factText = d.text;
       } catch (err1) {
-        console.log('[DEBUG multi] uselessfacts fail:', err1.message);
         try {
           const d2 = await getJson('https://catfact.ninja/fact');
           factText = d2.fact;
         } catch (err2) {
-          console.log('[DEBUG multi] catfact fail:', err2.message);
-          factText = 'Honey never spoils. Archaeologists have found pots of honey in ancient Egyptian tombs that are over 3,000 years old.';
+          factText = 'Fallback Fact: Honey never spoils.';
         }
       }
       const text = "```┏ FACT ┓```\n\n" + "```" + factText + "```";
-      console.log('[DEBUG multi] sending fact text:', text);
       try {
         if (typeof m.sendPillButtons === 'function') {
           return await m.sendPillButtons(text, [{ id: `${process.env.PREFIX || '.'}fact`, text: '🔄 Another' }], { title: 'Fact' });
         }
-      } catch (btnErr) {
-        console.log('[DEBUG multi] sendPillButtons err:', btnErr.message);
-      }
+      } catch (btnErr) {}
       return await reply(text);
     } catch (e) {
-      console.log('[DEBUG multi] fact error:', e.message, e.stack);
-      await fail(reply, 'a fact');
+      return await reply('❌ Fact Error: ' + e.message);
     }
   }
 };
