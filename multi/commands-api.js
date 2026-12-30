@@ -28,11 +28,15 @@ const enc = encodeURIComponent;
 // ─────────────────────────── FUN ───────────────────────────
 
 const fact = {
-  cat: 'Fun', desc: 'Random fun fact',
-  run: async ({ reply }) => {
+  cat: 'Fun', desc: 'get random fact',
+  run: async ({ m, reply }) => {
     try {
       const d = await getJson('https://nekos.life/api/v2/fact');
-      await reply(`🧠 *Random Fact*\n\n${d.fact}`);
+      const factText = "```┏ FACT ┓```\n\n" + "```" + d.fact + "```";
+      if (typeof m.sendPillButtons === 'function') {
+        return await m.sendPillButtons(factText, [{ id: `${process.env.PREFIX || '.'}fact`, text: '🔄 Another' }], { title: 'Fact' });
+      }
+      return await reply(factText);
     } catch { await fail(reply, 'a fact'); }
   }
 };
