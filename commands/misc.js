@@ -42,11 +42,29 @@ kord({
   type: "misc",
 }, async (m, text) => {
   try {
-    var f = await m.axios("https://nekos.life/api/v2/fact")
-    const factText = "```┏ FACT ┓```\n\n" + "```" + f.fact + "```";
+    let fText = '';
+    try {
+      var res = await m.axios("https://uselessfacts.jsph.pl/random.json?language=en");
+      fText = res.data?.text || res.text;
+    } catch {
+      try {
+        var res2 = await m.axios("https://catfact.ninja/fact");
+        fText = res2.data?.fact || res2.fact;
+      } catch {
+        fText = 'Honey never spoils. Archaeologists have found pots of honey in ancient Egyptian tombs that are over 3,000 years old and still edible.';
+      }
+    }
+    const factText = "```┏ FACT ┓```\n\n" + "```" + fText + "```";
     if (typeof m.sendPillButtons === 'function') {
       try {
         return await m.sendPillButtons(factText, [{ id: `${prefix}fact`, text: '🔄 Another' }], { title: 'Fact' });
+      } catch (err) {}
+    }
+    return await m.reply(factText);
+  } catch (e) {
+    return await m.sendErr(e)
+  }
+});
       } catch (err) {
         console.log('sendPillButtons error, falling back to reply:', err);
       }

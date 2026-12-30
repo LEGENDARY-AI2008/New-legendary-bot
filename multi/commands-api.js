@@ -31,20 +31,26 @@ const fact = {
   cat: 'Fun', desc: 'get random fact',
   run: async ({ m, reply }) => {
     try {
-      const d = await getJson('https://nekos.life/api/v2/fact');
-      const factText = "```┏ FACT ┓```\n\n" + "```" + d.fact + "```";
+      let factText = '';
+      try {
+        const d = await getJson('https://uselessfacts.jsph.pl/random.json?language=en');
+        factText = d.text;
+      } catch {
+        try {
+          const d2 = await getJson('https://catfact.ninja/fact');
+          factText = d2.fact;
+        } catch {
+          factText = 'Cats sleep for about 70% of their lives.';
+        }
+      }
+      const text = "```┏ FACT ┓```\n\n" + "```" + factText + "```";
       try {
         if (typeof m.sendPillButtons === 'function') {
-          return await m.sendPillButtons(factText, [{ id: `${process.env.PREFIX || '.'}fact`, text: '🔄 Another' }], { title: 'Fact' });
+          return await m.sendPillButtons(text, [{ id: `${process.env.PREFIX || '.'}fact`, text: '🔄 Another' }], { title: 'Fact' });
         }
-      } catch (btnErr) {
-        console.log('Button send error, falling back to text:', btnErr.message);
-      }
-      return await reply(factText);
-    } catch (e) {
-      console.log('fact error:', e.message);
-      await fail(reply, 'a fact');
-    }
+      } catch (btnErr) {}
+      return await reply(text);
+    } catch (e) { await fail(reply, 'a fact'); }
   }
 };
 
