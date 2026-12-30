@@ -544,6 +544,23 @@ const TEXT_COMMANDS = [
 ];
 
 const builtins = {
+  botpic: {
+    cat: 'Main', desc: 'Set your custom bot menu picture (.botpic by replying to an image)',
+    run: async ({ m, quoted, reply, db }) => {
+      const targetMsg = m.message?.imageMessage ? m : (quoted?.message?.imageMessage ? quoted : null);
+      if (!targetMsg) return reply('❌ Please reply to an image or send an image with caption .botpic');
+      try {
+        const buffer = await downloadMediaMessage(targetMsg);
+        if (!buffer || !Buffer.isBuffer(buffer)) return reply('❌ Could not download image.');
+        const b64 = buffer.toString('base64');
+        const sender = m.sender || m.key.participant || m.key.remoteJid;
+        await db(['SET', `botpic:${sender}`, b64]);
+        await reply('✅ *Bot picture updated successfully!* When you use .menu, your picture will be sent with it.');
+      } catch (e) {
+        await reply('❌ Error saving bot picture: ' + e.message);
+      }
+    }
+  },
   antivv: {
     desc: 'Configure Anti-View-Once: .antivv owner | chat | disable',
     run: async ({ id, m, args, reply, sock }) => {
@@ -767,7 +784,7 @@ function uptimeText() {
   return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m ${s % 60}s`;
 }
 
-async function menuRun({ m, reply }) {
+async function menuRun({ m, reply, sock, db }) {
   const seen = new Set();
   const groups = {};
   let total = 0;
@@ -805,6 +822,19 @@ async function menuRun({ m, reply }) {
     text += `└────\n`;
   }
   text += `\n> 🤖 Get your bot at: ${PAIRING_SITE}\n> © 2026 LËGĒNDÃRY LAB™ · Led and created by Praise Ayantunde`;
+  try {
+    const sender = m.sender || m.key.participant || m.key.remoteJid;
+    if (db && typeof db === 'function') {
+      const b64 = await db(['GET', `botpic:${sender}`]);
+      if (b64 && sock && sock.sendMessage) {
+        const imgBuffer = Buffer.from(b64, 'base64');
+        await sock.sendMessage(m.chat, { image: imgBuffer, caption: text }, { quoted: m });
+        return;
+      }
+    }
+  } catch (err) {
+    log(`botpic send error: ${err.message}`);
+  }
   await reply(text);
 }
 
