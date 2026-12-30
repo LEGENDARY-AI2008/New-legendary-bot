@@ -870,6 +870,7 @@ async function handleMessage(id, sock, m) {
   log(`[cmd] ${id} ${sender} ${text}`);
 
   const cmd = builtins[name] || remoteCommands[name];
+  console.log(`[DEBUG multi] command lookup name="${name}", found=${!!cmd}`);
   if (!cmd) {
     log(`[${id}] command not found: "${name}" from ${sender}`);
     return;

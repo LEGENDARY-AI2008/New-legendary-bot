@@ -41,23 +41,37 @@ kord({
   fromMe: wtype,
   type: "misc",
 }, async (m, text) => {
+  console.log('[DEBUG root] .fact triggered, sender:', m.sender);
   try {
     let fText = '';
     try {
       var res = await m.axios("https://uselessfacts.jsph.pl/random.json?language=en");
       fText = res.data?.text || res.text;
-    } catch {
+    } catch (e1) {
+      console.log('[DEBUG root] uselessfacts fail:', e1.message);
       try {
         var res2 = await m.axios("https://catfact.ninja/fact");
         fText = res2.data?.fact || res2.fact;
-      } catch {
-        fText = 'Honey never spoils. Archaeologists have found pots of honey in ancient Egyptian tombs that are over 3,000 years old and still edible.';
+      } catch (e2) {
+        console.log('[DEBUG root] catfact fail:', e2.message);
+        fText = 'Honey never spoils. Archaeologists have found pots of honey in ancient Egyptian tombs that are over 3,000 years old.';
       }
     }
     const factText = "```┏ FACT ┓```\n\n" + "```" + fText + "```";
+    console.log('[DEBUG root] sending factText:', factText);
     if (typeof m.sendPillButtons === 'function') {
       try {
         return await m.sendPillButtons(factText, [{ id: `${prefix}fact`, text: '🔄 Another' }], { title: 'Fact' });
+      } catch (err) {
+        console.log('[DEBUG root] sendPillButtons err:', err.message);
+      }
+    }
+    return await m.reply(factText);
+  } catch (e) {
+    console.log("[DEBUG root] cmd fact error:", e);
+    return await m.sendErr(e)
+  }
+});
       } catch (err) {}
     }
     return await m.reply(factText);
