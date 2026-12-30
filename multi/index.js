@@ -758,6 +758,12 @@ Object.assign(builtins, API_COMMANDS, STICKER_COMMANDS, AI_COMMANDS, VV_COMMANDS
   antilink: moderation.antilink,
   pin: moderation.pin,
   unpin: moderation.unpin,
+  mutegroup: moderation.mutegroup,
+  mute: moderation.mute,
+  lock: moderation.lock,
+  unmutegroup: moderation.unmutegroup,
+  unmute: moderation.unmute,
+  unlock: moderation.unlock,
   addsudo: sudoMod.addsudo,
   delsudo: sudoMod.delsudo,
   sudolist: sudoMod.sudolist

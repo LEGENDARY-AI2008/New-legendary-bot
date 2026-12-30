@@ -256,4 +256,38 @@ const unpin = {
   }
 };
 
-module.exports = { kick, promote, demote, warn, resetwarn, antilink, pin, unpin, guardAgainstLinks };
+const mutegroup = {
+  cat: 'Group',
+  desc: 'Mute group (only admins can send messages): .mutegroup',
+  run: async ({ sock, m, reply, db, id }) => {
+    const ctx = await requireGroupAndPerms({ sock, m, reply, db, id });
+    if (!ctx) return;
+    try {
+      await sock.groupSettingUpdate(ctx.jid, 'announcement');
+      await reply('🔒 *Group muted!* Only admins can send messages now.');
+    } catch (e) {
+      await reply('❌ Could not mute group: ' + e.message);
+    }
+  }
+};
+const mute = mutegroup;
+const lock = mutegroup;
+
+const unmutegroup = {
+  cat: 'Group',
+  desc: 'Unmute group (everyone can send messages): .unmutegroup',
+  run: async ({ sock, m, reply, db, id }) => {
+    const ctx = await requireGroupAndPerms({ sock, m, reply, db, id });
+    if (!ctx) return;
+    try {
+      await sock.groupSettingUpdate(ctx.jid, 'not_announcement');
+      await reply('🔓 *Group unmuted!* Everyone can send messages now.');
+    } catch (e) {
+      await reply('❌ Could not unmute group: ' + e.message);
+    }
+  }
+};
+const unmute = unmutegroup;
+const unlock = unmutegroup;
+
+module.exports = { kick, promote, demote, warn, resetwarn, antilink, pin, unpin, mutegroup, mute, lock, unmutegroup, unmute, unlock, guardAgainstLinks };
