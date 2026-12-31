@@ -167,7 +167,17 @@ kord({
   if (!text && !m.quoted?.sender) return await m.send(`_*✘ Reply to user or provide number*_\n_Example: ${cmd} 23412345xxx_`);
   
   const user = text || m.quoted?.sender
-  const cleanNumber = (user.includes('@') ? user.split('@')[0] : user).replace(/\D/g, '') + '@s.whatsapp.net'
+  let numPart
+  if (user.includes('@')) {
+    if (user.startsWith('@')) {
+      numPart = user.replace(/^@/, '').split('@')[0].replace(/\D/g, '')
+    } else {
+      numPart = user.split('@')[0].replace(/\D/g, '')
+    }
+  } else {
+    numPart = user.replace(/\D/g, '')
+  }
+  const cleanNumber = numPart + '@s.whatsapp.net'
   const userInfo = await m.client.onWhatsApp(cleanNumber);
   
   if (!userInfo.length) return await m.send('_✘ User is not on WhatsApp_');
@@ -858,6 +868,7 @@ kord({
   if (links.length === 0) return await m.send("✘ Provide a WhatsApp group link")
   const linkRegex = /chat.whatsapp.com\/([0-9A-Za-z]{20,24})/i;
   link = links.find(l => linkRegex.test(l));
+  if (!link) return await m.send("✘ Invalid group link");
   
   const code = link.match(linkRegex)[1];
   const currentTime = new Date().toISOString().replace(/T/, ' ').replace(/\..+/, '');
@@ -1191,6 +1202,77 @@ kord({
     if (!botAd) return await m.send("_*Bot Needs To Be Admin!*_")
     return await m.send("AntiGcStatus configured successfully.")
   } catch (e) {
+    return await m.sendErr(e)
+  }
+})
+
+kord({
+  cmd: "gstatus",
+  desc: "post a text or media status update in the current group",
+  fromMe: wtype,
+  gc: true,
+  adminOnly: true,
+  type: "group",
+}, async (m, text) => {
+  try {
+    if (!text && !m.quoted?.image && !m.quoted?.video && !m.quoted?.audio) {
+      return await m.send("_✘ Provide text or reply to an image/video/audio_\n_Example: gstatus Hello group!_")
+    }
+    if (!clientInstance) { clientInstance = m.client }
+    var botAd = await isBotAdmin(m)
+    if (!botAd) return await m.send("_*Bot Needs To Be Admin!*_")
+    if (text) {
+      await m.client.sendMessage(m.chat, {
+        text: text,
+        contextInfo: {
+          isGroupStatus: true,
+          statusSourceType: "TEXT",
+          statusAttributions: [],
+          statusAudienceMetadata: { audienceType: "CLOSE_FRIENDS" }
+        }
+      })
+      return await m.send("✓ Group status posted")
+    }
+    const q = m.quoted
+    const mediaBuffer = await q.download()
+    if (q.image) {
+      await m.client.sendMessage(m.chat, {
+        image: mediaBuffer,
+        caption: q.caption || "",
+        contextInfo: {
+          isGroupStatus: true,
+          statusSourceType: "IMAGE",
+          statusAttributions: [],
+          statusAudienceMetadata: { audienceType: "CLOSE_FRIENDS" }
+        }
+      })
+    } else if (q.video) {
+      await m.client.sendMessage(m.chat, {
+        video: mediaBuffer,
+        caption: q.caption || "",
+        contextInfo: {
+          isGroupStatus: true,
+          statusSourceType: "VIDEO",
+          statusAttributions: [],
+          statusAudienceMetadata: { audienceType: "CLOSE_FRIENDS" }
+        }
+      })
+    } else if (q.audio) {
+      await m.client.sendMessage(m.chat, {
+        audio: mediaBuffer,
+        mimetype: q.mimetype,
+        ptt: q.ptt || false,
+        contextInfo: {
+          isGroupStatus: true,
+          statusSourceType: "AUDIO",
+          statusAttributions: [],
+          statusAudienceMetadata: { audienceType: "CLOSE_FRIENDS" }
+        }
+      })
+    }
+    return await m.send("✓ Group status posted")
+  } catch (e) {
+    console.log("gstatus cmd error", e)
     return await m.sendErr(e)
   }
 })
