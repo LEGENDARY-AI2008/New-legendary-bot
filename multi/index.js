@@ -547,7 +547,16 @@ const builtins = {
   botpic: {
     cat: 'Main', desc: 'Set your custom bot menu picture (.botpic by replying to an image)',
     run: async ({ m, quoted, reply, db }) => {
-      const targetMsg = quoted || m;
+      const qId = quoted?.key?.id;
+      let targetMsg = quoted || m;
+      if (qId && db) {
+        try {
+          const raw = await db(['GET', `msg:${qId}`]);
+          if (raw) {
+            targetMsg = JSON.parse(raw, bufferReviver);
+          }
+        } catch {}
+      }
       if (!targetMsg) return reply('❌ Please reply to an image or send an image with caption .botpic');
       try {
         const voData = await decryptAndDownloadMedia(targetMsg);
