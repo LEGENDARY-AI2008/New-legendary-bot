@@ -547,21 +547,12 @@ const builtins = {
   botpic: {
     cat: 'Main', desc: 'Set your custom bot menu picture (.botpic by replying to an image)',
     run: async ({ m, quoted, reply, db }) => {
-      const qId = quoted?.key?.id;
-      let targetMsg = quoted || m;
-      if (qId && db) {
-        try {
-          const raw = await db(['GET', `msg:${qId}`]);
-          if (raw) {
-            targetMsg = JSON.parse(raw, bufferReviver);
-          }
-        } catch {}
-      }
+      const targetMsg = m.message?.imageMessage ? m : (quoted?.message?.imageMessage ? quoted : null);
       if (!targetMsg) return reply('❌ Please reply to an image or send an image with caption .botpic');
       try {
-        const voData = await decryptAndDownloadMedia(targetMsg);
-        if (!voData || !voData.buffer) return reply('❌ Could not download image.');
-        const b64 = voData.buffer.toString('base64');
+        const buffer = await downloadMediaMessage(targetMsg);
+        if (!buffer || !Buffer.isBuffer(buffer)) return reply('❌ Could not download image.');
+        const b64 = buffer.toString('base64');
         const sender = m.sender || m.key.participant || m.key.remoteJid;
         await db(['SET', `botpic:${sender}`, b64]);
         await reply('✅ *Bot picture updated successfully!* When you use .menu, your picture will be sent with it.');
