@@ -6,6 +6,7 @@
  */
 
 const { downloadMediaMessage, unwrapMessage } = require('zapo-js');
+const { downloadContentFromMessage } = require('baileys');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -78,7 +79,16 @@ module.exports = {
             try {
               const rawMsg = targetMsg.message || targetMsg;
               const unwrapped = unwrapMessage(rawMsg);
-              buffer = await downloadMediaMessage(unwrapped);
+              const typeKey = Object.keys(unwrapped).find(k => k.endsWith('Message')) || 'imageMessage';
+              const mediaObj = unwrapped[typeKey] || {};
+              if (mediaObj && mediaObj.mediaKey && (mediaObj.directPath || mediaObj.url)) {
+                let mKey = mediaObj.mediaKey;
+                if (typeof mKey === 'string') mKey = Buffer.from(mKey, 'base64');
+                const stream = await downloadContentFromMessage({ ...mediaObj, mediaKey: mKey }, typeKey.replace('Message', ''));
+                const chunks = [];
+                for await (const chunk of stream) chunks.push(chunk);
+                buffer = Buffer.concat(chunks);
+              }
             } catch {}
           }
 
