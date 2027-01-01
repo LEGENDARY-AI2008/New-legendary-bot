@@ -44,27 +44,51 @@ async function sendMediaUrl(m, url, caption = "") {
 }
 
 async function fetchWaifu(category) {
+    let url = null;
+    let isGif = false;
+
     try {
         const res = await fetch(`https://api.waifu.pics/sfw/${category}`)
         const json = await res.json()
         if (json.url) {
-            const buff = await getBuffer(json.url);
-            return { buff, gif: json.url.endsWith('.gif') }
+            url = json.url;
+            isGif = url.endsWith('.gif') || url.includes('gif');
         }
     } catch {}
-    try {
-        const res = await fetch(`https://nekos.best/api/v2/${category}`)
-        const json = await res.json()
-        const item = json.results?.[0];
-        if (item?.url) {
-            const buff = await getBuffer(item.url);
-            return { buff, gif: item.url.endsWith('.gif') }
-        }
-    } catch {}
-    // Fallback default image
-    const fallbackUrl = "https://images.dog.ceo/breeds/hound-english/n02089973_1.jpg";
-    const buff = await getBuffer(fallbackUrl);
-    return { buff, gif: false };
+
+    if (!url) {
+        try {
+            const res = await fetch(`https://nekos.best/api/v2/${category}`)
+            const json = await res.json()
+            const item = json.results?.[0];
+            if (item?.url) {
+                url = item.url;
+                isGif = true;
+            }
+        } catch {}
+    }
+
+    if (!url) {
+        try {
+            const res = await fetch(`https://nekos.life/api/v2/img/${category}`)
+            const json = await res.json()
+            if (json.url) {
+                url = json.url;
+                isGif = url.endsWith('.gif') || url.includes('gif');
+            }
+        } catch {}
+    }
+
+    if (!url) {
+        url = "https://api.waifu.pics/sfw/waifu";
+        const res = await fetch(url);
+        const json = await res.json();
+        url = json.url || "https://images.dog.ceo/breeds/hound-english/n02089973_1.jpg";
+        isGif = url.endsWith('.gif');
+    }
+
+    const buff = await getBuffer(url);
+    return { buff, gif: isGif, url };
 }
 
 kord({
@@ -503,6 +527,9 @@ kord({
 
 const sendMedia = async (m, pic, caption, target) => {
     const mentions = target ? [m.sender, target] : []
+    if (m.client && typeof m.client.sendFileUrl === 'function' && pic.url) {
+        return await m.client.sendFileUrl(m.chat, pic.url, caption, m);
+    }
     if (pic.gif) {
         return await m.send(pic.buff, { caption, gifPlayback: true, mentions }, "video")
     }
