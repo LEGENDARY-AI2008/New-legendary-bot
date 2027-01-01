@@ -527,13 +527,27 @@ kord({
 
 const sendMedia = async (m, pic, caption, target) => {
     const mentions = target ? [m.sender, target] : []
-    if (m.client && typeof m.client.sendFileUrl === 'function' && pic.url) {
-        return await m.client.sendFileUrl(m.chat, pic.url, caption, m);
+    const url = pic?.url || (typeof pic === 'string' ? pic : null);
+    if (m.client && typeof m.client.sendFileUrl === 'function' && url) {
+        return await m.client.sendFileUrl(m.chat, url, caption, m);
     }
-    if (pic.gif) {
-        return await m.send(pic.buff, { caption, gifPlayback: true, mentions }, "video")
+    if (pic?.buff) {
+        const isGif = pic.gif || (url && url.endsWith('.gif'));
+        if (isGif) {
+            return await m.send(pic.buff, { caption, gifPlayback: true, mentions }, "video")
+        }
+        return await m.send(pic.buff, { caption, mentions }, "image")
     }
-    return await m.send(pic.buff, { caption, mentions }, "image")
+    if (url) {
+        try {
+            const buf = await getBuffer(url);
+            const isGif = url.endsWith('.gif') || url.includes('gif');
+            return await m.send(buf, { caption, gifPlayback: isGif, mentions }, isGif ? "video" : "image");
+        } catch {
+            return await m.send(url);
+        }
+    }
+    return await m.send(caption);
 }
 
 kord({
