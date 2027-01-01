@@ -30,40 +30,60 @@ module.exports = {
 
       const qId = quoted.key?.id;
 
-      // Check Redis store for full original WAMessage object with binary media keys
-      let targetMsg = quoted;
-      if (qId && db) {
+      let voData = qId ? module.exports.viewOnceCache.get(qId) : null;
+      if (!voData && qId && db) {
         try {
-          const raw = await db(['GET', `msg:${qId}`]);
-          if (raw) {
-            targetMsg = JSON.parse(raw, bufferReviver);
+          const rawVo = await db(['GET', `vo_buf:${qId}`]);
+          if (rawVo) {
+            const parsed = JSON.parse(rawVo);
+            voData = {
+              buffer: Buffer.from(parsed.buffer, 'base64'),
+              type: parsed.type,
+              mimetype: parsed.mimetype,
+              caption: parsed.caption
+            };
           }
         } catch {}
       }
 
       let tmpFile = null;
       try {
-        const rawMsg = targetMsg.message || targetMsg;
-        const unwrapped = unwrapMessage(rawMsg);
+        let buffer = voData?.buffer;
+        let mediaType = voData?.type || 'image';
+        let caption = voData?.caption || '';
 
-        const buffer = await downloadMediaMessage(unwrapped);
+        if (!buffer) {
+          let targetMsg = quoted;
+          if (qId && db) {
+            try {
+              const raw = await db(['GET', `msg:${qId}`]);
+              if (raw) {
+                targetMsg = JSON.parse(raw, bufferReviver);
+              }
+            } catch {}
+          }
+          const rawMsg = targetMsg.message || targetMsg;
+          const unwrapped = unwrapMessage(rawMsg);
+
+          buffer = await downloadMediaMessage(unwrapped);
+          const typeKey = Object.keys(unwrapped).find(k => k.endsWith('Message')) || 'imageMessage';
+          const mediaObj = unwrapped[typeKey] || {};
+          if (mediaObj && mediaObj.viewOnce) delete mediaObj.viewOnce;
+          mediaType = typeKey.replace('Message', '');
+          caption = mediaObj.caption || quoted.caption || '';
+        }
+
         if (!buffer || !Buffer.isBuffer(buffer)) {
           return reply('_*𝌫 Couldn\'t fetch that viewonce*_');
         }
 
-        const typeKey = Object.keys(unwrapped).find(k => k.endsWith('Message')) || 'imageMessage';
-        const mediaObj = unwrapped[typeKey] || {};
-        if (mediaObj && mediaObj.viewOnce) delete mediaObj.viewOnce;
-
-        const type = typeKey.replace('Message', '');
-        const ext = type === 'image' ? 'jpg' : type === 'video' ? 'mp4' : 'ogg';
-
+        const ext = mediaType === 'image' ? 'jpg' : mediaType === 'video' ? 'mp4' : 'ogg';
         tmpFile = path.join(os.tmpdir(), `kord_vv_${crypto.randomBytes(8).toString('hex')}.${ext}`);
         fs.writeFileSync(tmpFile, buffer);
 
         await sock.sendMessage(m.key.remoteJid, {
-          [type]: { url: tmpFile },
-          caption: mediaObj.caption || quoted.caption || ''
+          [mediaType]: { url: tmpFile },
+          caption: caption
         }, { quoted: m });
       } catch (err) {
         console.error('Kord-Ai .vv engine error:', err);
