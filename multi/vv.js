@@ -50,7 +50,16 @@ module.exports = {
         message: targetMsg.message || targetMsg
       };
 
+      let forwardErrorMsg = '';
       try {
+        const forwardMsg = {
+          key: {
+            remoteJid: targetMsg.key?.remoteJid || quoted.key?.remoteJid || m.key.remoteJid,
+            id: qId || targetMsg.key?.id || quoted.key?.id,
+            participant: targetMsg.key?.participant || quoted.key?.participant || quoted.participant || m.key.participant
+          },
+          message: targetMsg.message || targetMsg
+        };
         await sock.sendMessage(m.key.remoteJid, {
           forward: forwardMsg
         }, {
@@ -59,6 +68,7 @@ module.exports = {
         });
         return;
       } catch (forwardErr) {
+        forwardErrorMsg = forwardErr.message;
         console.log('Native forward with readViewOnce failed, falling back to buffer decryption:', forwardErr.message);
       }
 
@@ -137,7 +147,7 @@ module.exports = {
         }
 
         if (!buffer || !Buffer.isBuffer(buffer)) {
-          return reply(`_*𝌫 VV DEBUG ERROR:*_\n_Buffer is null/invalid._\n_Has quoted: ${!!quoted}, qId: ${qId}, has voData: ${!!voData}_`);
+          return reply(`_*𝌫 VV DEBUG ERROR:*_\n_Forward error: ${forwardErrorMsg || 'none'}_\n_Buffer is null/invalid._\n_Has quoted: ${!!quoted}, qId: ${qId}, has voData: ${!!voData}_`);
         }
 
         const ext = mediaType === 'image' ? 'jpg' : mediaType === 'video' ? 'mp4' : 'ogg';
