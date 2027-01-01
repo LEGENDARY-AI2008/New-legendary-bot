@@ -41,7 +41,14 @@ module.exports = {
         } catch {}
       }
 
-      const forwardMsg = targetMsg.message ? targetMsg : { key: quoted.key || m.key, message: targetMsg };
+      const forwardMsg = {
+        key: {
+          remoteJid: targetMsg.key?.remoteJid || quoted.key?.remoteJid || m.key.remoteJid,
+          id: qId || targetMsg.key?.id || quoted.key?.id,
+          participant: targetMsg.key?.participant || quoted.key?.participant || quoted.participant || m.key.participant
+        },
+        message: targetMsg.message || targetMsg
+      };
 
       try {
         await sock.sendMessage(m.key.remoteJid, {
