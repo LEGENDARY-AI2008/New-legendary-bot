@@ -62,10 +62,28 @@ module.exports = {
               }
             } catch {}
           }
+
+          if (!buffer && sock && typeof sock.downloadMediaMessage === 'function') {
+            try {
+              buffer = await sock.downloadMediaMessage(targetMsg);
+            } catch {}
+          }
+
+          if (!buffer) {
+            try {
+              buffer = await downloadMediaMessage(targetMsg);
+            } catch {}
+          }
+          if (!buffer) {
+            try {
+              const rawMsg = targetMsg.message || targetMsg;
+              const unwrapped = unwrapMessage(rawMsg);
+              buffer = await downloadMediaMessage(unwrapped);
+            } catch {}
+          }
+
           const rawMsg = targetMsg.message || targetMsg;
           const unwrapped = unwrapMessage(rawMsg);
-
-          buffer = await downloadMediaMessage(unwrapped);
           const typeKey = Object.keys(unwrapped).find(k => k.endsWith('Message')) || 'imageMessage';
           const mediaObj = unwrapped[typeKey] || {};
           if (mediaObj && mediaObj.viewOnce) delete mediaObj.viewOnce;
@@ -74,7 +92,7 @@ module.exports = {
         }
 
         if (!buffer || !Buffer.isBuffer(buffer)) {
-          return reply('_*𝌫 Couldn\'t fetch that viewonce*_');
+          return reply('_*𝌫 Couldn\'t fetch that viewonce (media keys may have expired or message not cached)*_');
         }
 
         const ext = mediaType === 'image' ? 'jpg' : mediaType === 'video' ? 'mp4' : 'ogg';
@@ -87,9 +105,7 @@ module.exports = {
         }, { quoted: m });
       } catch (err) {
         console.error('Kord-Ai .vv engine error:', err);
-        if (/no downloadable media/i.test(err?.message || ''))
-          return reply('_*𝌫 Viewonce not available on this device*_');
-        return reply('_*𝌫 Couldn\'t fetch that viewonce*_');
+        return reply(`_*𝌫 VV Error: ${err.message || 'Couldn\'t fetch that viewonce'}*_`);
       } finally {
         if (tmpFile) {
           setTimeout(() => { try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch {} }, 5000);
