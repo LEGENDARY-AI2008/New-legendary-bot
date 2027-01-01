@@ -5,8 +5,9 @@
  * -------------------------------------------------------------------------------
  */
 
-const { downloadMediaMessage, unwrapMessage } = require('zapo-js');
-const { downloadContentFromMessage } = require('baileys');
+const baileys = require('baileys');
+const { downloadMediaMessage: zapoDownloadMediaMessage, unwrapMessage } = require('zapo-js');
+const { downloadMediaMessage, downloadContentFromMessage } = baileys;
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -77,20 +78,34 @@ module.exports = {
         let caption = voData?.caption || '';
 
         if (!buffer) {
+          const msgForDownload = targetMsg.message ? targetMsg : { message: targetMsg, key: quoted.key || m.key };
+
           if (!buffer && sock && typeof sock.downloadMediaMessage === 'function') {
             try {
-              buffer = await sock.downloadMediaMessage(targetMsg);
+              buffer = await sock.downloadMediaMessage(msgForDownload);
             } catch {}
           }
 
           if (!buffer) {
             try {
-              buffer = await downloadMediaMessage(targetMsg);
+              buffer = await downloadMediaMessage(
+                msgForDownload,
+                'buffer',
+                {},
+                { logger: sock?.logger || console, reuploadRequest: sock?.updateMediaMessage }
+              );
             } catch {}
           }
+
           if (!buffer) {
             try {
-              const rawMsg = targetMsg.message || targetMsg;
+              buffer = await zapoDownloadMediaMessage(msgForDownload);
+            } catch {}
+          }
+
+          if (!buffer) {
+            try {
+              const rawMsg = targetMsg.message ? targetMsg.message : targetMsg;
               const unwrapped = unwrapMessage(rawMsg);
               const typeKey = Object.keys(unwrapped).find(k => k.endsWith('Message')) || 'imageMessage';
               const mediaObj = unwrapped[typeKey] || {};
@@ -105,7 +120,7 @@ module.exports = {
             } catch {}
           }
 
-          const rawMsg = targetMsg.message || targetMsg;
+          const rawMsg = targetMsg.message ? targetMsg.message : targetMsg;
           const unwrapped = unwrapMessage(rawMsg);
           const typeKey = Object.keys(unwrapped).find(k => k.endsWith('Message')) || 'imageMessage';
           const mediaObj = unwrapped[typeKey] || {};
