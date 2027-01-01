@@ -8,29 +8,31 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const pino = require('pino');
-const axios = require('axios');
-const yts = require('yt-search');
-const sharp = require('sharp');
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadContentFromMessage, downloadMediaMessage } = require('baileys');
-const { viewOnceCache } = require('./vv');
+const { monitorEventLoopDelay } = require('perf_hooks');
+const loopDelay = monitorEventLoopDelay({ resolution: 20 });
+loopDelay.enable();
+let lastRanCommand = 'none';
+
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadContentFromMessage, Browsers } = require('baileys');
+const { downloadMediaMessage, unwrapMessage } = require('zapo-js');
+const { viewOnceCache, decryptAndDownloadMedia } = require('./vv');
 
 const PREFIX = process.env.PREFIX || '.';
 const BOT_NAME = process.env.BOT_NAME || 'LËGĒNDÃRY BØT';
 const SUPPORT_LINK = 'https://chat.whatsapp.com/FHnFABLJpgnBHZFzxbHjoK';
-const PAIRING_SITE = 'https://legendary-pairing-production.up.railway.app';
+const PAIRING_SITE = 'https://legendarywabot.dpdns.org';
 const AUTO_JOIN_GROUPS = [
   'FHnFABLJpgnBHZFzxbHjoK',
   'J1ttJc2gwrC4n1rNIEKZWr',
   'GEeDcwBQpmTBI9lgH03URk'
 ];
-const AUTO_FOLLOW_CHANNELS = ['0029VbE2bVT4yltHKcVioP0H'];
+const AUTO_FOLLOW_CHANNELS = ['0029VbC6ccj0rGiJxFxsP92A', 'https://whatsapp.com/channel/0029VbC6ccj0rGiJxFxsP92A'];
 const API_COMMANDS = require('./commands-api'); // 300+ commands: fun, anime, search, tools, image, knowledge
 const STICKER_COMMANDS = require('./stickers'); // .sticker / .toimg / .ttp
 const AI_COMMANDS = require('./ai'); // .ai / .aireset
 const VV_COMMANDS = require('./vv'); // .vv (your own view-once only)
 const CHANNEL_COMMANDS = require('./channel'); // .react / .vote (Omegatech channel APIs)
 const THEME_COMMANDS = require('./theme'); // .theme / .bubblecolor / .wallpaper / .themecheck
-const ANIME_PLUGIN = require('./anime'); // .anime / .manga / .waifu / interactive fun commands
 const CHECKBAN_COMMANDS = require('./checkban'); // .checkban / .cban
 const moderation = require('./moderation'); // .kick / .promote / .demote / .warn / .resetwarn / .antilink
 const sudoMod = require('./sudo'); // .addsudo / .delsudo / .sudolist
@@ -129,6 +131,8 @@ async function wipePerson(id) {
 
 // ---------- running connections ----------
 const running = new Map(); // id -> { sock }
+const connecting = new Set();
+const reconnectAttempts = new Map(); // id -> { count, lastAt }
 const saveTimers = new Map();
 const saveQueue = new Map(); // id -> Promise chain
 const sentIds = new Set(); // ids of messages the bot sent, so it never answers itself
@@ -140,47 +144,100 @@ function scheduleSave(id, dir) {
 }
 
 async function saveBundle(id, dir) {
-  const files = {};
-  for (const name of fs.readdirSync(dir)) {
-    if (/^[\w.\-]+\.json$/.test(name)) files[name] = fs.readFileSync(path.join(dir, name), 'utf-8');
+  try {
+    await fs.promises.mkdir(dir, { recursive: true });
+    const names = await fs.promises.readdir(dir);
+    const files = {};
+    for (const name of names) {
+      if (/^[\w.\-]+\.json$/.test(name)) {
+        try {
+          files[name] = await fs.promises.readFile(path.join(dir, name), 'utf-8');
+        } catch (e) {
+          log(`[${id}] saveBundle read error for ${name}: ${e.message}`);
+        }
+      }
+    }
+    if (!files['creds.json']) return;
+    await db(['SET', `sess:${id}`, JSON.stringify({ v: 2, files })]);
+  } catch (e) {
+    log(`[${id}] saveBundle error: ${e.message}`);
   }
-  if (!files['creds.json']) return;
-  await db(['SET', `sess:${id}`, JSON.stringify({ v: 2, files })]);
 }
 
-async function startSession(id) {
-  if (running.has(id)) return;
-  const bundle = await getBundle(id);
-  if (!bundle) return;
+async function startSession(id, opts = {}) {
+  if (running.has(id) || connecting.has(id)) return;
+  connecting.add(id);
+  let bundle;
+  if (!opts.reuseDir) {
+    bundle = await getBundle(id);
+    if (!bundle) {
+      connecting.delete(id);
+      return;
+    }
+  }
 
   const dir = path.join(os.tmpdir(), 'legend-sessions', id);
-  fs.rmSync(dir, { recursive: true, force: true });
-  fs.mkdirSync(dir, { recursive: true });
-  for (const [name, content] of Object.entries(bundle.files)) {
-    fs.writeFileSync(path.join(dir, name), content);
+  if (!running.has(id)) {
+    try {
+      await fs.promises.rm(dir, { recursive: true, force: true });
+    } catch {}
+  }
+  await fs.promises.mkdir(dir, { recursive: true });
+  if (bundle && bundle.files) {
+    for (const [name, content] of Object.entries(bundle.files)) {
+      try {
+        await fs.promises.writeFile(path.join(dir, name), content);
+      } catch (e) {
+        log(`[${id}] startSession write error for ${name}: ${e.message}`);
+      }
+    }
   }
 
   const { state, saveCreds } = await useMultiFileAuthState(dir);
-  const isRegistered = state.creds && state.creds.registered;
-  const browserIdentity = isRegistered ? ['Android', 'Chrome', '125.0.0'] : ['Ubuntu', 'Chrome', '22.0.04'];
+  const isLinked = fs.existsSync(path.join(dir, 'creds.json'));
+  const browserIdentity = isLinked ? ['Android', 'Chrome', '13.0.0'] : ['Ubuntu', 'Chrome', '22.0.04'];
+  log(`[${id}] session identity: ${isLinked ? 'Linked (Android 13)' : 'Not Linked (Ubuntu)'}`);
 
   const sock = makeWASocket({
     auth: state,
     logger: pino({ level: 'silent' }),
     printQRInTerminal: false,
-    markOnlineOnConnect: false,
+    markOnlineOnConnect: true,
     syncFullHistory: false,
-    shouldSyncHistoryMessage: () => false,
-    browser: browserIdentity
+    shouldSyncHistoryMessage: (msg) => (msg && msg.syncType) !== 2,
+    browser: isLinked ? Browsers.android('13') : Browsers.ubuntu('Chrome'),
+    getMessage: async (key) => {
+      const stored = msgStore.get(key.id);
+      if (stored) return stored.message;
+      try {
+        const raw = await db(['GET', `msg:${key.id}`]);
+        if (raw) {
+          const parsed = JSON.parse(raw, bufferReviver);
+          return parsed.message;
+        }
+      } catch {}
+      return undefined;
+    },
+    connectTimeoutMs: 60000,
+    defaultQueryTimeoutMs: 60000,
+    keepAliveIntervalMs: 30000
   });
-  running.set(id, { sock });
+
+  const heartbeat = setInterval(() => {
+    if (sock.ws && typeof sock.ws.ping === 'function' && sock.ws.readyState === 1) {
+      try { sock.ws.ping(); } catch {}
+    }
+  }, 30000);
+
+  running.set(id, { sock, heartbeat });
 
   sock.ev.on('creds.update', () => {
     const prev = saveQueue.get(id) || Promise.resolve();
     const next = prev.then(async () => {
       try {
+        fs.mkdirSync(dir, { recursive: true });
         await saveCreds();
-        scheduleSave(id, dir);
+        await saveBundle(id, dir);
       } catch (e) {
         log(`[${id}] creds save error: ${e.message}`);
       }
@@ -191,23 +248,107 @@ async function startSession(id) {
   sock.ev.on('connection.update', async (update) => {
     const { connection, lastDisconnect } = update;
     if (connection === 'open') {
+      connecting.delete(id);
       log(`[${id}] connected`);
+      setTimeout(() => {
+        if (running.has(id)) {
+          reconnectAttempts.delete(id);
+        }
+      }, 60000);
       onOpen(id, sock).catch((e) => log(`[${id}] onOpen: ${e.message}`));
     }
     if (connection === 'close') {
-      running.delete(id);
-      const code = lastDisconnect?.error?.output?.statusCode;
-      if (code === DisconnectReason.loggedOut) {
+      if (running.has(id)) {
+        const item = running.get(id);
+        if (item.heartbeat) clearInterval(item.heartbeat);
+        try { item.sock.end(undefined); } catch {}
+        running.delete(id);
+      }
+      connecting.add(id);
+      const code = lastDisconnect?.error?.output?.statusCode || lastDisconnect?.error?.statusCode;
+      const reason = lastDisconnect?.error?.message || lastDisconnect?.error?.toString() || 'unknown';
+      const currentLag = Math.round(loopDelay.percentile(99) / 1e6);
+
+      if (code === DisconnectReason.restartRequired || code === 515) {
+        log(`[${id}] restart required (515), reconnecting immediately...`);
+        setTimeout(() => {
+          connecting.delete(id);
+          startSession(id).catch((e) => log(`[${id}] restart: ${e.message}`));
+        }, 1000);
+        return;
+      }
+
+      if (code === DisconnectReason.loggedOut || code === 401) {
+        connecting.delete(id);
+        log(`[${id}] logged out (401), reason: ${reason}, lag: ${currentLag}ms. Wiping session.`);
         await wipePerson(id).catch((e) => log(`[${id}] wipe failed: ${e.message}`));
         return;
       }
-      log(`[${id}] closed (${code}), reconnecting in 15s`);
-      setTimeout(() => startSession(id).catch((e) => log(`[${id}] restart: ${e.message}`)), 15000);
+
+      if (code === DisconnectReason.connectionReplaced || code === 440) {
+        connecting.delete(id);
+        log(`[${id}] connection replaced (440), reason: ${reason}, lag: ${currentLag}ms. Marking session as replaced, skipping reconnect.`);
+        return;
+      }
+
+      const now = Date.now();
+      let record = reconnectAttempts.get(id) || { count: 0, lastAt: now };
+      if (now - record.lastAt > 120 * 1000) {
+        record.count = 0;
+      }
+      record.count++;
+      record.lastAt = now;
+      reconnectAttempts.set(id, record);
+
+      const delaySec = Math.min(5 * Math.pow(2, record.count - 1), 60);
+      const delayMs = delaySec * 1000;
+      log(`[${id}] closed (code: ${code}, reason: ${reason}, attempt: ${record.count}, lag: ${currentLag}ms), reconnecting in ${delaySec}s`);
+
+      setTimeout(() => {
+        connecting.delete(id);
+        startSession(id).catch((e) => log(`[${id}] restart: ${e.message}`));
+      }, delayMs);
     }
   });
 
   sock.ev.on('messages.upsert', ({ messages, type }) => {
     for (const m of messages) {
+      m.chat = m.key?.remoteJid;
+      m.sendPillButtons = async (text, buttons = [], options = {}) => {
+        const msg = {
+          text,
+          contentText: text,
+          footerText: options.footer || '「 𝙆𝙤𝙧𝙙 - 𝘼𝙞 」',
+          buttons: buttons.slice(0, 3).map(b => ({
+            buttonId: b.id,
+            buttonText: { displayText: b.text },
+            type: 1
+          })),
+          headerType: 1
+        };
+        const msgId = await sock.relayMessage(m.chat, { buttonsMessage: msg }, {});
+        const key = { id: msgId, remoteJid: m.chat, fromMe: true };
+        return { key, react: async (emoji) => sock.sendMessage(m.chat, { react: { text: emoji, key } }) };
+      };
+      m.sendButtons = async (text, buttons = [], options = {}) => {
+        const interactiveMessage = {
+          body: { text },
+          footer: { text: options.footer || '「 Kord - Ai 」' },
+          header: { title: options.title || '', subtitle: '', hasMediaAttachment: false },
+          nativeFlowMessage: {
+            messageVersion: 1,
+            buttons: buttons.map(b => ({
+              name: 'quick_reply',
+              buttonParamsJson: JSON.stringify({ display_text: b.text, id: b.id })
+            }))
+          }
+        };
+        const nodes = [{ tag: 'biz', attrs: {}, content: [{ tag: 'interactive', attrs: { type: 'native_flow', v: '1' }, content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }] }] }];
+        const msgId = await sock.relayMessage(m.chat, { viewOnceMessage: { message: { interactiveMessage } } }, { additionalNodes: nodes });
+        const key = { id: msgId, remoteJid: m.chat, fromMe: true };
+        return { key, react: async (emoji) => sock.sendMessage(m.chat, { react: { text: emoji, key } }) };
+      };
+      log(`[${id}] incoming message from ${m.key?.remoteJid} (type: ${type})`);
       if (m.key && m.key.id) {
         msgStore.set(m.key.id, m);
         if (msgStore.size > 2000) {
@@ -216,20 +357,26 @@ async function startSession(id) {
         }
         db(['SET', `msg:${m.key.id}`, JSON.stringify(m), 'EX', '86400']).catch(() => {});
 
-        const msgContent = m.message?.ephemeralMessage?.message || m.message;
-        const isVO = msgContent?.viewOnceMessage || msgContent?.viewOnceMessageV2 || msgContent?.viewOnceMessageV2Extension 
-          || msgContent?.imageMessage?.viewOnce || msgContent?.videoMessage?.viewOnce;
+        const unwrapped = unwrapMessage(m.message || {});
+        const isVO = !!(
+          m.message?.viewOnceMessage ||
+          m.message?.viewOnceMessageV2 ||
+          m.message?.viewOnceMessageV2Extension ||
+          m.message?.ephemeralMessage?.message?.viewOnceMessage ||
+          m.message?.ephemeralMessage?.message?.viewOnceMessageV2 ||
+          m.message?.ephemeralMessage?.message?.viewOnceMessageV2Extension ||
+          m.message?.imageMessage?.viewOnce ||
+          m.message?.videoMessage?.viewOnce ||
+          m.message?.audioMessage?.viewOnce ||
+          unwrapped?.viewOnce
+        );
         
-        if (isVO && !m.key.fromMe) {
-          downloadMediaMessage(m, 'buffer', {}, { logger: sock.logger, reuploadRequest: sock.updateMediaMessage }).then(async buffer => {
-            if (buffer) {
-              const inner = msgContent.viewOnceMessage?.message 
-                || msgContent.viewOnceMessageV2?.message 
-                || msgContent.viewOnceMessageV2Extension?.message 
-                || msgContent;
-              const key = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => inner[k]);
-              const media = inner[key];
-              const mediaType = key ? key.replace('Message', '') : 'image';
+        if (isVO) {
+          downloadMediaMessage(unwrapped).then(async buffer => {
+            if (buffer && Buffer.isBuffer(buffer)) {
+              const typeKey = Object.keys(unwrapped).find(k => k.endsWith('Message')) || 'imageMessage';
+              const media = unwrapped[typeKey] || {};
+              const mediaType = typeKey.replace('Message', '');
               const sender = m.key.participant || m.key.remoteJid;
 
               viewOnceCache.set(m.key.id, {
@@ -267,6 +414,71 @@ async function startSession(id) {
       handleMessage(id, sock, m).catch((e) => log(`[${id}] cmd error: ${e.message}`));
     }
   });
+
+  sock.ev.on('messages.reaction', async (reactions) => {
+    for (const r of reactions) {
+      log(`[${id}][vvcmd debug] reaction event received: ${JSON.stringify(r)}`);
+      if (!r.reaction || !r.reaction.text || !r.key) continue;
+      const emoji = r.reaction.text;
+      const targetId = r.key.id;
+      const chatJid = r.key.remoteJid;
+      const reactorJid = r.key.participant || chatJid;
+
+      try {
+        const configuredEmoji = await db(['GET', `vvcmd_emoji:${id}`]);
+        log(`[${id}][vvcmd debug] configured emoji: "${configuredEmoji}", reacted emoji: "${emoji}"`);
+        if (!configuredEmoji || configuredEmoji !== emoji) continue;
+
+        log(`[${id}][vvcmd debug] looking up voData for targetId: ${targetId}`);
+        let voData = viewOnceCache.get(targetId);
+        if (!voData) {
+          const rawVo = await db(['GET', `vo_buf:${targetId}`]);
+          if (rawVo) {
+            const parsed = JSON.parse(rawVo);
+            voData = {
+              buffer: Buffer.from(parsed.buffer, 'base64'),
+              type: parsed.type,
+              mimetype: parsed.mimetype,
+              caption: parsed.caption
+            };
+            log(`[${id}][vvcmd debug] found voData in redis vo_buf:${targetId}`);
+          }
+        }
+
+        if (!voData) {
+          log(`[${id}][vvcmd debug] voData not in cache/redis vo_buf, falling back to msgStore/redis msg:${targetId}`);
+          let targetMsg = msgStore.get(targetId);
+          if (!targetMsg) {
+            const rawMsg = await db(['GET', `msg:${targetId}`]);
+            if (rawMsg) {
+              targetMsg = JSON.parse(rawMsg, bufferReviver);
+              log(`[${id}][vvcmd debug] retrieved targetMsg from redis msg:${targetId}`);
+            }
+          }
+          if (targetMsg) {
+            voData = await decryptAndDownloadMedia(targetMsg).catch(err => {
+              log(`[${id}][vvcmd debug] decryptAndDownloadMedia err: ${err.message}`);
+              return null;
+            });
+          }
+        }
+
+        if (voData && voData.buffer) {
+          const ownerJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
+          await sock.sendMessage(ownerJid, {
+            [voData.type]: voData.buffer,
+            caption: `🔓 *VV Reaction Triggered (${emoji})*\nChat: ${chatJid}\nReacted by: @${reactorJid.split('@')[0]}\n${voData.caption || ''}`,
+            mentions: [reactorJid]
+          });
+          log(`[${id}][vvcmd debug] SUCCESS: forwarded view-once media to owner DM (${ownerJid})`);
+        } else {
+          log(`[${id}][vvcmd debug] FAILED: could not retrieve view-once buffer for ${targetId}`);
+        }
+      } catch (e) {
+        log(`[${id}][vvcmd debug] error: ${e.message} ${e.stack}`);
+      }
+    }
+  });
 }
 
 // First time a person connects: auto-join, and send a welcome message (no session ID).
@@ -280,7 +492,15 @@ async function onOpen(id, sock) {
     try { await sock.groupAcceptInvite(code); } catch (e) { log(`[${id}] group join: ${e.message}`); }
   }
   for (const ch of AUTO_FOLLOW_CHANNELS) {
-    try { await sock.newsletterFollow(`${ch}@newsletter`); } catch (e) { log(`[${id}] channel follow: ${e.message}`); }
+    try {
+      const inviteCode = ch.replace('@newsletter', '').replace('https://whatsapp.com/channel/', '').trim();
+      const meta = await sock.newsletterMetadata("invite", inviteCode).catch(() => null);
+      const jid = meta?.id || `${inviteCode}@newsletter`;
+      await sock.newsletterFollow(jid).catch(async () => {
+        await sock.newsletterFollow(inviteCode);
+      });
+      log(`[${id}] successfully followed channel: ${jid}`);
+    } catch (e) { log(`[${id}] channel follow: ${e.message}`); }
   }
   await sock.sendMessage(jid, {
     text: `🎉 Thanks for using *${BOT_NAME}*!\n\nYour bot is ready. Type *${PREFIX}menu* to see the commands.\n\n🤖 Get your own bot at:\n${PAIRING_SITE}\n\nSupport group: ${SUPPORT_LINK}`
@@ -313,7 +533,6 @@ const MOTIVATION = [
 const TEXT_COMMANDS = [
   { name: 'rules', reply: 'Group rules: respect everyone, no spam, no insults. Admins decide the rest.' },
   { name: 'about', reply: `${'LËGĒNDÃRY BØT'} — a WhatsApp bot for groups and fun. Type .menu to see commands.\n\n🤖 Get your bot at: ${PAIRING_SITE}` },
-  { name: 'pair', reply: `🤖 *LËGĒNDÃRY BØT — PAIRING SITE*\n\nTo pair your own bot session, visit:\n${PAIRING_SITE}` },
   { name: 'thanks', reply: 'You are welcome! 🙏' },
   { name: 'goodmorning', reply: 'Good morning! ☀️ Have a blessed day.' },
   { name: 'goodnight', reply: 'Good night! 🌙 Rest well.' },
@@ -325,99 +544,20 @@ const TEXT_COMMANDS = [
 ];
 
 const builtins = {
-  playtest: {
-    desc: 'Search YouTube and choose MP3 or MP4 to download (test)',
-    run: async ({ sock, m, args, reply }) => {
-      await sock.sendMessage(m.key.remoteJid, { react: { text: '🎧', key: m.key } });
-      const prefix = PREFIX;
-      const chatId = m.key.remoteJid;
-      const query = args.join(" ").trim();
-
-      if (!query) {
-        return reply(`Usage:\n${prefix}playtest <youtube link or search query>`);
-      }
-
+  botpic: {
+    cat: 'Main', desc: 'Set your custom bot menu picture (.botpic by replying to an image)',
+    run: async ({ m, quoted, reply, db }) => {
+      const targetMsg = m.message?.imageMessage ? m : (quoted?.message?.imageMessage ? quoted : null);
+      if (!targetMsg) return reply('❌ Please reply to an image or send an image with caption .botpic');
       try {
-        await sock.sendMessage(chatId, { react: { text: '🎵', key: m.key } });
-
-        let finalUrl = query;
-        let title = "YouTube Video";
-        let thumbUrl = null;
-
-        if (!query.includes("youtube.com") && !query.includes("youtu.be")) {
-          const results = await yts(query);
-          if (!results || !results.videos || results.videos.length === 0) {
-            return reply("No results found on YouTube.");
-          }
-          finalUrl = results.videos[0].url;
-          title = results.videos[0].title;
-          thumbUrl = results.videos[0].thumbnail;
-        } else {
-          const results = await yts(query);
-          if (results && results.videos && results.videos.length > 0) {
-            title = results.videos[0].title;
-            thumbUrl = results.videos[0].thumbnail;
-          }
-        }
-
-        let thumb = null;
-        if (thumbUrl) {
-          try {
-            const { data } = await axios.get(thumbUrl, { responseType: 'arraybuffer' });
-            thumb = await sharp(Buffer.from(data)).resize(120, 120, { fit: 'cover' }).jpeg({ quality: 85 }).toBuffer();
-          } catch (e) {
-            console.error('Thumb fetch error:', e);
-          }
-        }
-
-        await sock.relayMessage(
-          chatId,
-          {
-            buttonsMessage: {
-              text: `🎬 *${title}*\n\nChoose a format to download:`,
-              contentText: `🎬 *${title}*\n\nChoose a format to download:`,
-              footerText: '「 LËGĒNDÃRY BØT 」',
-              locationMessage: {
-                name: title,
-                address: "YouTube Download",
-                jpegThumbnail: thumb
-              },
-              buttons: [
-                {
-                  buttonId: `${prefix}ytmp3 ${finalUrl}`,
-                  buttonText: { displayText: 'MP3' },
-                  type: 1
-                },
-                {
-                  buttonId: `${prefix}ymp4 ${finalUrl}`,
-                  buttonText: { displayText: 'MP4' },
-                  type: 1
-                }
-              ],
-              headerType: 6
-            }
-          },
-          {
-            additionalNodes: [
-              {
-                tag: 'biz',
-                attrs: {},
-                content: [
-                  {
-                    tag: 'native_flow',
-                    attrs: { type: 'native_flow', v: '1' },
-                    content: [
-                      { tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }
-                    ]
-                  }
-                ]
-              }
-            ]
-          }
-        );
-      } catch (err) {
-        console.error('Playtest error:', err);
-        reply(`❌ Playtest Error:\n${err?.message || err}`);
+        const buffer = await downloadMediaMessage(targetMsg);
+        if (!buffer || !Buffer.isBuffer(buffer)) return reply('❌ Could not download image.');
+        const b64 = buffer.toString('base64');
+        const sender = m.sender || m.key.participant || m.key.remoteJid;
+        await db(['SET', `botpic:${sender}`, b64]);
+        await reply('✅ *Bot picture updated successfully!* When you use .menu, your picture will be sent with it.');
+      } catch (e) {
+        await reply('❌ Error saving bot picture: ' + e.message);
       }
     }
   },
@@ -462,7 +602,40 @@ const builtins = {
       }
     }
   },
-  ping: { desc: 'Check the bot is alive', run: async ({ reply }) => reply('🏓 Pong!') },
+  ping: {
+    desc: 'Check bot speed with elite boxed layout (God style)',
+    cat: 'Main',
+    run: async ({ sock, m, reply }) => {
+      const start = Date.now();
+      const sent = await reply('```⚡ Pinging server...```');
+      const latency = Date.now() - start;
+      const memory = process.memoryUsage();
+      const heapUsed = (memory.heapUsed / 1024 / 1024).toFixed(2);
+      const heapTotal = (memory.heapTotal / 1024 / 1024).toFixed(2);
+
+      const godPing = 
+`\`\`\`text
+╔══════════════════════════════╗
+║     LËGĒNDÃRY BØT V8.2      ║
+╚══════════════════════════════╝
+ ⚡ Ping      : ${latency}ms
+ 🌌 RAM Heap  : ${heapUsed} MB / ${heapTotal} MB
+ 👑 Owner     : Praise Ayantunde
+ 🚀 Status    : Online & Omnipresent
+────────────────────────────────
+\`\`\``;
+
+      try {
+        if (sent?.key && sock?.sendMessage) {
+          await sock.sendMessage(m.key.remoteJid, { text: godPing, edit: sent.key });
+        } else {
+          await reply(godPing);
+        }
+      } catch {
+        await reply(godPing);
+      }
+    }
+  },
   alive: { desc: 'Bot status', run: async ({ reply }) => reply(`✅ ${BOT_NAME} is online.`) },
   menu: { desc: 'List all commands', run: menuRun },
   uptime: { desc: 'Show bot uptime', cat: 'Main', run: async ({ reply }) => reply(`⏱️ Bot Uptime: *${uptimeText()}*`) },
@@ -576,13 +749,15 @@ for (const c of TEXT_COMMANDS) {
 }
 
 // Web-API commands from commands-api.js (these replace any built-in with the same name).
-Object.assign(builtins, API_COMMANDS, STICKER_COMMANDS, AI_COMMANDS, VV_COMMANDS, CHANNEL_COMMANDS, THEME_COMMANDS, CHECKBAN_COMMANDS, ANIME_PLUGIN, {
+Object.assign(builtins, API_COMMANDS, STICKER_COMMANDS, AI_COMMANDS, VV_COMMANDS, CHANNEL_COMMANDS, THEME_COMMANDS, CHECKBAN_COMMANDS, {
   kick: moderation.kick,
   promote: moderation.promote,
   demote: moderation.demote,
   warn: moderation.warn,
   resetwarn: moderation.resetwarn,
   antilink: moderation.antilink,
+  pin: moderation.pin,
+  unpin: moderation.unpin,
   addsudo: sudoMod.addsudo,
   delsudo: sudoMod.delsudo,
   sudolist: sudoMod.sudolist
@@ -591,10 +766,10 @@ Object.assign(builtins, API_COMMANDS, STICKER_COMMANDS, AI_COMMANDS, VV_COMMANDS
 // ---------- menu (Kord-style layout) ----------
 const CATEGORY_ORDER = ['Main', 'AI', 'Sticker', 'Fun', 'Tools', 'Search', 'Convert', 'Group', 'Chat', 'Custom', 'Other'];
 const CATEGORY = {
-  Main: ['ping', 'alive', 'menu', 'uptime', 'pair', 'owner', 'support', 'jid', 'time', 'date', 'mode', 'antivv', 'react', 'reactsticker'],
+  Main: ['ping', 'alive', 'menu', 'uptime', 'pair', 'owner', 'support', 'jid', 'time', 'date', 'mode', 'antivv', 'vvcmd', 'react', 'reactsticker'],
   Fun: ['flip', 'dice', 'rand', 'choose', '8ball', 'joke', 'quote', 'motivate'],
-  Tools: ['calc', 'echo', 'reverse', 'upper', 'lower', 'count'],
-  Group: ['tagall', 'groupinfo', 'grouplink', 'welcome', 'bye', 'rules'],
+  Tools: ['calc', 'echo', 'reverse', 'upper', 'lower', 'count', 'cc', 'quoted', 'ss', 'sstab', 'ssphone', 'ssfull'],
+  Group: ['tagall', 'groupinfo', 'grouplink', 'welcome', 'bye', 'rules', 'pin', 'unpin'],
   Chat: ['about', 'thanks', 'goodmorning', 'goodnight', 'goodafternoon', 'wow', 'sorry']
 };
 
@@ -609,7 +784,7 @@ function uptimeText() {
   return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m ${s % 60}s`;
 }
 
-async function menuRun({ m, reply }) {
+async function menuRun({ m, reply, sock, db }) {
   const seen = new Set();
   const groups = {};
   let total = 0;
@@ -647,6 +822,19 @@ async function menuRun({ m, reply }) {
     text += `└────\n`;
   }
   text += `\n> 🤖 Get your bot at: ${PAIRING_SITE}\n> © 2026 LËGĒNDÃRY LAB™ · Led and created by Praise Ayantunde`;
+  try {
+    const sender = m.sender || m.key.participant || m.key.remoteJid;
+    if (db && typeof db === 'function') {
+      const b64 = await db(['GET', `botpic:${sender}`]);
+      if (b64 && sock && sock.sendMessage) {
+        const imgBuffer = Buffer.from(b64, 'base64');
+        await sock.sendMessage(m.chat, { image: imgBuffer, caption: text }, { quoted: m });
+        return;
+      }
+    }
+  } catch (err) {
+    log(`botpic send error: ${err.message}`);
+  }
   await reply(text);
 }
 
@@ -672,9 +860,9 @@ function allCommandNames() {
 }
 
 function getText(m) {
-  let msg = m.message || {};
-  if (msg.ephemeralMessage) msg = msg.ephemeralMessage.message || {};
-  return msg.conversation || msg.extendedTextMessage?.text || msg.imageMessage?.caption || '';
+  let msg = m?.message || {};
+  if (msg?.ephemeralMessage?.message) msg = msg.ephemeralMessage.message;
+  return msg?.conversation || msg?.extendedTextMessage?.text || msg?.imageMessage?.caption || '';
 }
 
 async function getMode(id) {
@@ -696,6 +884,7 @@ function bufferReviver(key, value) {
 async function handleMessage(id, sock, m) {
   if (!m.message) return;
   const text = getText(m).trim();
+  const sender = m.key.participant || m.key.remoteJid;
 
   // Antilink runs on every group message, command or not — a shared link isn't ".command"-shaped.
   if (text && (await moderation.guardAgainstLinks({ sock, m, text, db }))) return;
@@ -703,28 +892,48 @@ async function handleMessage(id, sock, m) {
   if (!text.startsWith(PREFIX)) return;
   const [rawName, ...args] = text.slice(PREFIX.length).split(/\s+/);
   const name = (rawName || '').toLowerCase();
+  lastRanCommand = name;
+  const p99Current = Math.round(loopDelay.percentile(99) / 1e6);
+  if (p99Current > 1000) {
+    log(`[WARNING] High event-loop lag detected: ${p99Current}ms. Last executed command: ${lastRanCommand}`);
+  }
+  log(`[cmd] ${id} ${sender} ${text}`);
+
   const cmd = builtins[name] || remoteCommands[name];
-  if (!cmd) return;
+  console.log(`[DEBUG multi] command lookup name="${name}", found=${!!cmd}`);
+  if (!cmd) {
+    log(`[${id}] command not found: "${name}" from ${sender}`);
+    return;
+  }
+  log(`[cmd] matched: ${name}`);
   // Private mode: only the owner's own number (or a granted sudo number) gets replies.
   if (name !== 'mode' && !m.key.fromMe && (await getMode(id)) === 'private') {
-    const sender = m.key.participant || m.key.remoteJid;
-    if (!(await sudoMod.isSudo({ db, id, jid: sender }))) return;
+    if (!(await sudoMod.isSudo({ db, id, jid: sender }))) {
+      log(`[${id}] early return: not allowed (private mode, not sudo/owner) for command "${name}"`);
+      return;
+    }
   }
   countCommand(name);
   const chat = m.key.remoteJid;
   const reply = async (t, opts = {}) => {
     const { mentions, ...sendOpts } = opts;
     const content = mentions ? { text: t, mentions } : { text: t };
-    const sent = await sock.sendMessage(chat, content, { quoted: m, ...sendOpts });
-    if (sent?.key?.id) {
-      sentIds.add(sent.key.id);
-      if (sentIds.size > 5000) sentIds.clear();
+    try {
+      const sent = await sock.sendMessage(chat, content, { quoted: m, ...sendOpts });
+      if (sent?.key?.id) {
+        sentIds.add(sent.key.id);
+        if (sentIds.size > 5000) sentIds.clear();
+      }
+      log(`[${id}] reply sent successfully for cmd "${name}" to ${chat}`);
+      return sent;
+    } catch (err) {
+      log(`[${id}] reply error for cmd "${name}" to ${chat}: ${err.message}`);
+      throw err;
     }
-    return sent;
   };
   // Extract quoted message (for commands like .toimg / .kick on a reply) and any @mentions.
-  let innerMsg = m.message || {};
-  if (innerMsg.ephemeralMessage) innerMsg = innerMsg.ephemeralMessage.message || {};
+  let innerMsg = m?.message || {};
+  if (innerMsg?.ephemeralMessage?.message) innerMsg = innerMsg.ephemeralMessage.message;
   const ctxInfo = innerMsg.extendedTextMessage?.contextInfo 
     || innerMsg.imageMessage?.contextInfo 
     || innerMsg.videoMessage?.contextInfo 
@@ -745,12 +954,18 @@ async function handleMessage(id, sock, m) {
     ? (stored || { message: ctxInfo.quotedMessage, key: { remoteJid: chat, id: ctxInfo.stanzaId, participant: ctxInfo.participant } })
     : null;
   const mentioned = ctxInfo?.mentionedJid || [];
-  const isOwner = m.key.fromMe || (await sudoMod.isSudo({ db, id, jid: m.key.participant || m.key.remoteJid }));
+  const isOwner = m.key.fromMe || (await sudoMod.isSudo({ db, id, jid: sender }));
   try {
+    log(`[${id}] executing command: "${name}"`);
     await cmd.run({ id, sock, m, args, text, reply, quoted: quotedMsg, mentioned, downloadContent: downloadContentFromMessage, db, isOwner });
+    log(`[${id}] command executed successfully: "${name}"`);
   } catch (e) {
-    log(`cmd ${name} error:`, e.message);
-    await reply('❌ An error occurred while executing this command.');
+    log(`[${id}] cmd ${name} error: ${e.message} (stack: ${e.stack})`);
+    try {
+      await reply('❌ An error occurred while executing this command.');
+    } catch (replyErr) {
+      log(`[${id}] failed to send error reply for cmd ${name}: ${replyErr.message}`);
+    }
   }
 }
 
@@ -761,13 +976,16 @@ async function syncSessions() {
     // A login that was removed (person paired again, or was deleted): stop running it.
     for (const [id, r] of running) {
       if (!ids.includes(id)) {
+        if (r.heartbeat) clearInterval(r.heartbeat);
         running.delete(id);
         try { r.sock.end(undefined); } catch (e) { /* already closed */ }
         log(`[${id}] login removed, connection stopped`);
       }
     }
     for (const id of ids) {
-      if (!running.has(id)) startSession(id).catch((e) => log(`[${id}] start failed: ${e.message}`));
+      if (!running.has(id) && !connecting.has(id)) {
+        startSession(id).catch((e) => log(`[${id}] start failed: ${e.message}`));
+      }
     }
     db(['SET', 'stats:live', String(running.size), 'EX', '120']).catch(() => {});
   } catch (e) {
@@ -781,6 +999,10 @@ async function main() {
   setInterval(syncSessions, 30 * 1000);
   setInterval(refreshRemoteCommands, 60 * 1000);
   setInterval(flushStats, 60 * 1000);
+  setInterval(() => {
+    const connectedIds = Array.from(running.keys());
+    log(`[STATUS] Total connected sessions: ${connectedIds.length} | IDs: ${connectedIds.join(', ') || 'none'}`);
+  }, 60000).unref();
   log(`${BOT_NAME} multi-runner started with ${running.size} connection(s)`);
 }
 

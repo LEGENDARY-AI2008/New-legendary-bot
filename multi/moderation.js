@@ -212,4 +212,48 @@ async function guardAgainstLinks({ sock, m, text, db }) {
   return true;
 }
 
-module.exports = { kick, promote, demote, warn, resetwarn, antilink, guardAgainstLinks };
+const pin = {
+  cat: 'Group',
+  desc: 'Pin a message in a group: reply to a message with .pin',
+  run: async ({ sock, m, args, quoted, reply, db, id }) => {
+    const ctx = await requireGroupAndPerms({ sock, m, reply, db, id });
+    if (!ctx) return;
+    if (!quoted || !quoted.key) {
+      return reply('Reply to the message you want to pin with .pin');
+    }
+    try {
+      const duration = parseInt(args[0]) || 86400 * 7;
+      await sock.sendMessage(ctx.jid, {
+        pin: quoted.key,
+        type: 1,
+        time: duration
+      });
+      await reply('📌 Message pinned successfully!');
+    } catch (e) {
+      await reply('❌ Could not pin message: ' + e.message);
+    }
+  }
+};
+
+const unpin = {
+  cat: 'Group',
+  desc: 'Unpin a message in a group: reply to a pinned message with .unpin',
+  run: async ({ sock, m, quoted, reply, db, id }) => {
+    const ctx = await requireGroupAndPerms({ sock, m, reply, db, id });
+    if (!ctx) return;
+    if (!quoted || !quoted.key) {
+      return reply('Reply to the message you want to unpin with .unpin');
+    }
+    try {
+      await sock.sendMessage(ctx.jid, {
+        pin: quoted.key,
+        type: 2
+      });
+      await reply('📌 Message unpinned successfully!');
+    } catch (e) {
+      await reply('❌ Could not unpin message: ' + e.message);
+    }
+  }
+};
+
+module.exports = { kick, promote, demote, warn, resetwarn, antilink, pin, unpin, guardAgainstLinks };

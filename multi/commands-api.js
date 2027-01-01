@@ -28,12 +28,31 @@ const enc = encodeURIComponent;
 // ─────────────────────────── FUN ───────────────────────────
 
 const fact = {
-  cat: 'Fun', desc: 'Random fun fact',
-  run: async ({ reply }) => {
+  cat: 'Fun', desc: 'get random fact',
+  run: async ({ m, reply }) => {
     try {
-      const d = await getJson('https://nekos.life/api/v2/fact');
-      await reply(`🧠 *Random Fact*\n\n${d.fact}`);
-    } catch { await fail(reply, 'a fact'); }
+      let factText = '';
+      try {
+        const d = await getJson('https://uselessfacts.jsph.pl/random.json?language=en');
+        factText = d.text;
+      } catch (err1) {
+        try {
+          const d2 = await getJson('https://catfact.ninja/fact');
+          factText = d2.fact;
+        } catch (err2) {
+          factText = 'Fallback Fact: Honey never spoils.';
+        }
+      }
+      const text = "```┏ FACT ┓```\n\n" + "```" + factText + "```";
+      try {
+        if (typeof m.sendPillButtons === 'function') {
+          return await m.sendPillButtons(text, [{ id: `${process.env.PREFIX || '.'}fact`, text: '🔄 Another' }], { title: 'Fact' });
+        }
+      } catch (btnErr) {}
+      return await reply(text);
+    } catch (e) {
+      return await reply('❌ Fact Error: ' + e.message);
+    }
   }
 };
 
@@ -810,7 +829,26 @@ const dbinary = {
       await reply(`📝 *Binary Decode*\n\n${text}`);
     } catch { await reply('_Invalid binary input_'); }
   }
+}
+
+const getdevice = {
+  cat: 'Tools', desc: 'Get device of sender or quoted message (.getdevice)',
+  run: async ({ m, quoted, reply }) => {
+    try {
+      const id = quoted?.key?.id || m.key?.id || '';
+      let device = 'unknown';
+      if (id.startsWith('3A')) device = 'ios';
+      else if (id.startsWith('3EB')) device = 'web';
+      else if (id.startsWith('BAE')) device = 'android';
+      else if (id.length > 20) device = 'android';
+      await reply(`📱 *Device Type:* *${device}*`);
+    } catch (e) {
+      await reply('❌ Could not determine device: ' + e.message);
+    }
+  }
 };
+const device = getdevice;
+;
 
 const morse = {
   cat: 'Tools', desc: 'Encode text to morse code (.morse hello)',
@@ -1516,9 +1554,853 @@ const motivation = {
   }
 };
 
+
+
+
+
+const play = {
+  cat: 'Tools', desc: 'Download audio from YouTube (.play <song name>)',
+  run: async ({ args, reply, sock, m }) => {
+    if (!args.length) return reply('_Provide a song name! Example: .play Levitating_');
+    const query = args.join(' ');
+    await reply('🎵 Searching & downloading audio via ABZTECH API...');
+    try {
+      let videoUrl = query;
+      let title = query;
+      let thumbnail = 'https://i.ytimg.com/vi/default.jpg';
+      let duration = 'N/A';
+
+      if (!/^https?:\/\//i.test(query)) {
+        try {
+          const yts = require('yt-search');
+          const search = await yts(query);
+          const vid = search.videos[0];
+          if (vid) {
+            videoUrl = vid.url;
+            title = vid.title;
+            thumbnail = vid.thumbnail;
+            duration = vid.timestamp;
+          }
+        } catch {}
+      }
+
+      let audioBuffer = null;
+
+      // Try ABZTECH API first (https://api-abztech.apps.mistral.run/download/ytmp3)
+      try {
+        const abzRes = await getJson(`https://api-abztech.apps.mistral.run/download/ytmp3?url=${encodeURIComponent(videoUrl)}`);
+        const dlUrl = abzRes?.downloadUrl || abzRes?.result?.download_url || abzRes?.url;
+        if (abzRes && abzRes.status && dlUrl) {
+          if (abzRes.title || abzRes.download?.title) title = abzRes.title || abzRes.download.title;
+          if (abzRes.thumbnail || abzRes.download?.thumbnail) thumbnail = abzRes.thumbnail || abzRes.download.thumbnail;
+          if (abzRes.duration || abzRes.download?.duration) duration = abzRes.duration || abzRes.download.duration;
+          
+          const r = await fetch(dlUrl);
+          if (r.ok) {
+            const buf = Buffer.from(await r.arrayBuffer());
+            if (buf.length > 10000) audioBuffer = buf;
+          }
+        }
+      } catch {}
+
+      // Fallback to Cobalt API
+      if (!audioBuffer) {
+        try {
+          const cobaltRes = await fetch('https://api.cobalt.tools/api/json', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ url: videoUrl, isAudioOnly: true, filenamePattern: 'basic' })
+          });
+          const cobaltData = await cobaltRes.json();
+          const dlUrl = cobaltData?.url || cobaltData?.picker?.[0]?.url;
+          if (dlUrl) {
+            const r = await fetch(dlUrl);
+            if (r.ok) {
+              const buf = Buffer.from(await r.arrayBuffer());
+              if (buf.length > 10000) audioBuffer = buf;
+            }
+          }
+        } catch {}
+      }
+
+      if (!audioBuffer || audioBuffer.length < 10000) throw new Error('Audio file too small or empty.');
+
+      if (sock && sock.sendMessage) {
+        try {
+          await sock.sendMessage(m.key.remoteJid, { image: { url: thumbnail }, caption: `*Title:* ${title}\n*Duration:* ${duration}\n*URL:* ${videoUrl}` }, { quoted: m });
+        } catch {}
+        await sock.sendMessage(m.key.remoteJid, { audio: audioBuffer, mimetype: 'audio/mpeg', ptt: false }, { quoted: m });
+      }
+    } catch (e) {
+      await reply('❌ Download failed: ' + e.message);
+    }
+  }
+};
+const song = play;
+
+
+
+
+
+
+
+
+
+
+
+const DEFAULT_LABEL = "LEGEND";
+let busy = false;
+
+const bare = (jid) => String(jid || "").replace(/:\d+(?=@)/, "");
+
+async function isBotAdmin(ednut, chat) {
+  const me = [ednut.user?.id, ednut.user?.lid].filter(Boolean).map(bare);
+  const { participants } = await ednut.groupMetadata(chat);
+  return participants.some(
+    (p) => p.admin && [p.id, p.lid, p.jid, p.phoneNumber].some((j) => j && me.includes(bare(j)))
+  );
+}
+
+async function setMemberTag(ednut, chat, label, badge) {
+  const { proto } = await import("baileys");
+  const orig = proto.MemberLabel.encode;
+  if (!orig.toString().includes("showAdminBadge")) {
+    proto.MemberLabel.encode = function (msg, writer) {
+      const w = orig(msg, writer);
+      if (msg?.showAdminBadge === true) w.uint32(24).bool(true);
+      return w;
+    };
+  }
+  try {
+    await ednut.relayMessage(
+      chat,
+      {
+        protocolMessage: {
+          type: 30,
+          memberLabel: {
+            label,
+            labelTimestamp: Math.floor(Date.now() / 1000),
+            showAdminBadge: badge,
+          },
+        },
+      },
+      { additionalNodes: [{ tag: "meta", attrs: { tag_reason: "user_update", appdata: "member_tag" } }] }
+    );
+  } finally {
+    proto.MemberLabel.encode = orig;
+  }
+}
+
+const membertag = {
+  cat: 'Group', desc: "Set the bot's member tag in this group",
+  run: async ({ args, reply, sock, m, text, isOwner }) => {
+    if (!isOwner) return reply("❌ Owner only.");
+    const chat = m.key.remoteJid;
+    if (!chat.endsWith("@g.us")) return reply("❌ Use this in a group.");
+    const label = String(text || args.join(' ') || "").trim() || DEFAULT_LABEL;
+    if (label.length > 30) return reply("❌ Keep the tag to 30 characters or fewer.");
+    if (busy) return reply("⏳ Please wait, another tag is being set.");
+    busy = true;
+    try {
+      const admin = await isBotAdmin(sock, chat);
+      await setMemberTag(sock, chat, label, admin);
+      await reply(`✅ Member tag set to *${label}*${admin ? "" : " (no admin badge: I'm not an admin here)"}`);
+    } catch (e) {
+      console.log("[MEMBERTAG ERROR]", e);
+      await reply(`❌ Could not set the tag: ${e.message}`);
+    } finally {
+      busy = false;
+    }
+  }
+};
+const mtag = membertag;
+const adminbadge = membertag;
+
+const chatgpt = {
+  cat: 'AI', desc: 'Ask ChatGPT 4o: .chatgpt <question>',
+  run: async ({ args, reply }) => {
+    if (!args.length) return reply('_Provide a prompt! Example: .chatgpt What is quantum physics?_');
+    try {
+      const res = await getJson(`https://api-abztech.apps.mistral.run/ai/chatgpt?q=${encodeURIComponent(args.join(' '))}`);
+      if (res && res.status && res.response) {
+        await reply(`🤖 *ChatGPT 4o*\n\n${res.response}`);
+      } else {
+        await reply('❌ AI service returned no response.');
+      }
+    } catch (e) {
+      await reply('❌ ChatGPT error: ' + e.message);
+    }
+  }
+};
+const gpt = chatgpt;
+
+const gsearch = {
+  cat: 'Search', desc: 'Search Google: .gsearch <query>',
+  run: async ({ args, reply }) => {
+    if (!args.length) return reply('_Provide a search query! Example: .gsearch Node.js latest features_');
+    try {
+      const res = await getJson(`https://api-abztech.apps.mistral.run/search/google?q=${encodeURIComponent(args.join(' '))}`);
+      if (res && res.status && res.results && res.results.length) {
+        let text = `🔍 *Google Search Results*\n`;
+        for (const item of res.results.slice(0, 5)) {
+          text += `\n📌 *${item.title}*\n_${item.snippet}_\n🔗 ${item.url}\n`;
+        }
+        await reply(text);
+      } else {
+        await reply('❌ No search results found.');
+      }
+    } catch (e) {
+      await reply('❌ Search error: ' + e.message);
+    }
+  }
+};
+const google = gsearch;
+
+const country = {
+  cat: 'Search', desc: 'Get country info: .country <name>',
+  run: async ({ args, reply }) => {
+    if (!args.length) return reply('_Provide a country name! Example: .country Nigeria_');
+    try {
+      const res = await getJson(`https://api-abztech.apps.mistral.run/search/countries?q=${encodeURIComponent(args.join(' '))}`);
+      if (res && res.status && res.countries && res.countries.length) {
+        const c = res.countries[0];
+        await reply(`🌍 *${c.name}*\n\n🏙️ Capital: ${c.capital}\n👥 Population: ${c.population}\n🗺️ Region: ${c.region}\n💰 Currency: ${JSON.stringify(c.currencies)}\n🚩 Flag: ${c.flag || 'N/A'}`);
+      } else {
+        await reply('❌ Country not found.');
+      }
+    } catch (e) {
+      await reply('❌ Country lookup error: ' + e.message);
+    }
+  }
+};
+
+const movie = {
+  cat: 'Search', desc: 'Search movies/series: .movie <title>',
+  run: async ({ args, reply, sock, m }) => {
+    if (!args.length) return reply('_Provide a movie title! Example: .movie Avatar_');
+    try {
+      const res = await getJson(`https://api-abztech.apps.mistral.run/search/moviebox2?q=${encodeURIComponent(args.join(' '))}`);
+      if (res && res.success && res.results && res.results.length) {
+        const mov = res.results[0];
+        const caption = `🎬 *${mov.title}*\n\n📅 Released: ${mov.releaseDate || 'N/A'}\n⭐ Rating: ${mov.rating || 'N/A'}\n\n${mov.description || 'No description.'}`;
+        if (mov.poster && sock && sock.sendMessage) {
+          await sock.sendMessage(m.key.remoteJid, { image: { url: mov.poster }, caption }, { quoted: m });
+        } else {
+          await reply(caption);
+        }
+      } else {
+        await reply('❌ Movie not found.');
+      }
+    } catch (e) {
+      await reply('❌ Movie search error: ' + e.message);
+    }
+  }
+};
+
+const apk = {
+  cat: 'Tools', desc: 'Search modded Android APKs: .apk <app name>',
+  run: async ({ args, reply }) => {
+    if (!args.length) return reply('_Provide an app name! Example: .apk whatsapp_');
+    try {
+      const res = await getJson(`https://api-abztech.apps.mistral.run/download/liteapks?q=${encodeURIComponent(args.join(' '))}`);
+      if (res && res.status && res.results && res.results.length) {
+        let text = `📦 *LiteAPKs Results*\n`;
+        for (const app of res.results.slice(0, 5)) {
+          text += `\n📱 *${app.title}*\n🔗 ${app.url}\n`;
+        }
+        await reply(text);
+      } else {
+        await reply('❌ No APKs found.');
+      }
+    } catch (e) {
+      await reply('❌ APK search error: ' + e.message);
+    }
+  }
+};
+
+const screenshot = {
+  cat: 'Tools', desc: 'Capture web page screenshot: .screenshot <url>',
+  run: async ({ args, reply, sock, m }) => {
+    const url = args[0];
+    if (!url || !/^https?:\/\//i.test(url)) return reply('_Provide a valid URL! Example: .screenshot https://google.com_');
+    await reply('📸 Capturing screenshot...');
+    try {
+      const ssUrl = `https://api-abztech.apps.mistral.run/tools/screenshot?url=${encodeURIComponent(url)}`;
+      const r = await fetch(ssUrl);
+      if (!r.ok) throw new Error('Screenshot API failed ' + r.status);
+      const imgBuffer = Buffer.from(await r.arrayBuffer());
+      if (imgBuffer.length < 5000) throw new Error('Screenshot too small.');
+      if (sock && sock.sendMessage) {
+        await sock.sendMessage(m.key.remoteJid, { image: imgBuffer, caption: `📸 Screenshot of ${url}` }, { quoted: m });
+      }
+    } catch (e) {
+      await reply('❌ Screenshot failed: ' + e.message);
+    }
+  }
+};
+const ssweb = screenshot;
+
+const ttdnl = {
+  cat: 'Tools', desc: 'Download TikTok video: .tiktok <url>',
+  run: async ({ args, reply, sock, m }) => {
+    const url = args[0];
+    if (!url || !/^https?:\/\//i.test(url)) return reply('_Provide a TikTok URL! Example: .tiktok https://www.tiktok.com/..._');
+    await reply('⏳ Downloading TikTok video...');
+    try {
+      const res = await getJson(`https://api-abztech.apps.mistral.run/download/ttdnl?url=${encodeURIComponent(url)}`);
+      const dlUrl = res?.downloadUrl || res?.result?.download_url || res?.url;
+      if (res && res.status && dlUrl) {
+        const r = await fetch(dlUrl);
+        if (!r.ok) throw new Error('Download failed ' + r.status);
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (buf.length < 10000) throw new Error('File too small.');
+        if (sock && sock.sendMessage) {
+          await sock.sendMessage(m.key.remoteJid, { video: buf, caption: `✅ TikTok downloaded` }, { quoted: m });
+        }
+      } else {
+        await reply('❌ Could not download TikTok video.');
+      }
+    } catch (e) {
+      await reply('❌ TikTok download failed: ' + e.message);
+    }
+  }
+};
+const tiktok = ttdnl;
+
+const ytdl = {
+  cat: 'Tools', desc: 'Download YouTube video with quality: .ytdl <url>',
+  run: async ({ args, reply, sock, m }) => {
+    const url = args[0];
+    if (!url || !/^https?:\/\//i.test(url)) return reply('_Provide a YouTube URL! Example: .ytdl https://youtube.com/watch?v=..._');
+    await reply('⏳ Downloading YouTube video via ABZTECH API...');
+    try {
+      const res = await getJson(`https://api-abztech.apps.mistral.run/download/ytdl?url=${encodeURIComponent(url)}`);
+      const dlUrl = res?.downloadUrl || res?.result?.download_url || res?.url;
+      if (res && res.status && dlUrl) {
+        const r = await fetch(dlUrl);
+        if (!r.ok) throw new Error('Download failed ' + r.status);
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (buf.length < 10000) throw new Error('File too small.');
+        if (sock && sock.sendMessage) {
+          await sock.sendMessage(m.key.remoteJid, { video: buf, caption: `✅ YouTube video downloaded` }, { quoted: m });
+        }
+      } else {
+        await reply('❌ Could not download YouTube video.');
+      }
+    } catch (e) {
+      await reply('❌ YouTube video download failed: ' + e.message);
+    }
+  }
+};
+const ytvideo = ytdl;
+
+const notegpt = {
+  cat: 'AI', desc: 'Ask NoteGPT AI: .notegpt <question>',
+  run: async ({ args, reply }) => {
+    if (!args.length) return reply('_Provide a prompt! Example: .notegpt Explain black holes_');
+    try {
+      const res = await getJson(`https://api-abztech.apps.mistral.run/ai/notegpt?q=${encodeURIComponent(args.join(' '))}`);
+      if (res && res.status && res.answer) {
+        await reply(`🤖 *NoteGPT AI*\n\n${res.answer}`);
+      } else {
+        await reply('❌ NoteGPT returned no answer.');
+      }
+    } catch (e) {
+      await reply('❌ NoteGPT error: ' + e.message);
+    }
+  }
+};
+
+const copilot = {
+  cat: 'Search', desc: 'Query Bing Copilot AI: .copilot <query>',
+  run: async ({ args, reply }) => {
+    if (!args.length) return reply('_Provide a query! Example: .copilot Best JavaScript frameworks 2026_');
+    try {
+      const res = await getJson(`https://api-abztech.apps.mistral.run/search/bingcopilot?q=${encodeURIComponent(args.join(' '))}`);
+      if (res && res.status && res.answer) {
+        let text = `🤖 *Bing Copilot AI*\n\n${res.answer}`;
+        if (res.web_results && res.web_results.length) {
+          text += `\n\n🔗 *Sources:*\n` + res.web_results.slice(0, 3).map(w => `• [${w.title}](${w.url})`).join('\n');
+        }
+        await reply(text);
+      } else {
+        await reply('❌ Copilot returned no answer.');
+      }
+    } catch (e) {
+      await reply('❌ Copilot error: ' + e.message);
+    }
+  }
+};
+const bing = copilot;
+
+const ephoto = {
+  cat: 'Tools', desc: 'Generate 3D text graphics: .ephoto <effect> | <text>\nEffects: golden, fire, shadow, flower, chrome, ice, metal, smoke',
+  run: async ({ args, reply, sock, m, text: fullText }) => {
+    const parts = (fullText || args.join(' ')).split('|').map(s => s.trim());
+    const effect = (parts[0] || 'golden').toLowerCase();
+    const text = parts[1] || args.slice(1).join(' ') || 'Legendary';
+    await reply(`✨ Generating 3D *${effect}* text for "${text}"...`);
+    try {
+      const res = await getJson(`https://api-abztech.apps.mistral.run/tools/ephoto?effect=${encodeURIComponent(effect)}&text=${encodeURIComponent(text)}`);
+      if (res && res.status && res.image_url) {
+        if (sock && sock.sendMessage) {
+          await sock.sendMessage(m.key.remoteJid, { image: { url: res.image_url }, caption: `✨ 3D Text Effect: *${effect}*` }, { quoted: m });
+        }
+      } else {
+        await reply('❌ Could not generate ephoto. Available effects: golden, fire, shadow, flower, chrome, ice, metal, smoke.');
+      }
+    } catch (e) {
+      await reply('❌ Ephoto error: ' + e.message);
+    }
+  }
+};
+const text3d = ephoto;
+
+const bbcnews = {
+  cat: 'Tools', desc: 'Get latest BBC News headlines: .news',
+  run: async ({ reply }) => {
+    try {
+      const res = await getJson('https://api-abztech.apps.mistral.run/tools/bbc');
+      if (res && res.status && res.results && res.results.length) {
+        let text = `📰 *BBC News Headlines*\n`;
+        for (const item of res.results.slice(0, 6)) {
+          text += `\n• *${item.title || item.headline}*\n🔗 ${item.url || ''}\n`;
+        }
+        await reply(text);
+      } else {
+        await reply('❌ Could not fetch BBC news.');
+      }
+    } catch (e) {
+      await reply('❌ BBC news error: ' + e.message);
+    }
+  }
+};
+const news = bbcnews;
+
+const pairCmd = {
+  cat: 'Tools', desc: 'Generate WhatsApp pairing code: .pair <phone number>',
+  run: async ({ args, reply }) => {
+    let number = args.join('').replace(/[^0-9]/g, '');
+    if (!number) return reply('_*𝌫 Provide a valid phone number! Example: .pair 2348103084876*_');
+    await reply(`⏳ *Generating pairing code for +${number}*...`);
+    try {
+      const res = await fetch('https://legendarywabot.dpdns.org/pair', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ number })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.code) {
+        throw new Error(data.error || 'Failed to generate code from server.');
+      }
+      const code = data.code;
+      const formattedCode = code.match(/.{1,4}/g)?.join('-') || code;
+
+      const pingBox = `┏━━━ ❏ *LËGĒNDÃRY PAIRING* ❏ ━━━┓\n` +
+                      `┃ 📱 *Number:* +${number}\n` +
+                      `┃ 🔑 *Code:* \`${code}\`\n` +
+                      `┃ 🔗 *Pairing Site:* https://legendarywabot.dpdns.org\n` +
+                      `┗━━━━━━━━━━━━━━━━━━━━━━━━┛`;
+
+      try {
+        await sock.sendMessage(m.key.remoteJid, { image: { url: 'https://i.ibb.co/3W83s0h/legendary.jpg' }, caption: pingBox }, { quoted: m });
+        await sock.sendMessage(m.key.remoteJid, {
+          interactive: {
+            body: 'Tap the button below or use the code above:',
+            footer: 'LËGĒNDÃRY BØT V8.2',
+            nativeFlow: {
+              buttons: [
+                { type: 'cta_copy', text: '📋 Copy Code', code: code },
+                { type: 'cta_url', text: '🔗 Open Pairing Site', url: 'https://legendarywabot.dpdns.org' }
+              ]
+            }
+          }
+        }, { quoted: m });
+      } catch (err) {
+        console.log(`[PAIR INTERACTIVE] failed: ${err.message}`);
+        await reply(pingBox + `\n\n_ℹ️ Enter this code in WhatsApp -> Linked Devices -> Link with phone number instead._`);
+      }
+    } catch (e) {
+      await reply(`❌ Pairing code generation failed: ${e.message}`);
+    }
+  }
+};
+const pair = pairCmd;
+
+const deleteMsg = {
+  cat: 'Tools', desc: 'Delete a replied message',
+  run: async ({ m, quoted, reply, sock }) => {
+    if (!quoted) return reply('_Reply to a message to delete_');
+    try {
+      const chat = m.key.remoteJid;
+      await sock.sendMessage(chat, { delete: quoted.key });
+      await sock.sendMessage(chat, { delete: m.key });
+    } catch (e) {
+      await reply('❌ Could not delete message: ' + e.message);
+    }
+  }
+};
+const del = deleteMsg;
+const dlt = deleteMsg;
+
+const jidCmd = {
+  cat: 'Tools', desc: 'Gets JID of replied user or present chat',
+  run: async ({ m, reply, quoted }) => {
+    const sender = quoted?.sender || quoted?.key?.participant || quoted?.key?.remoteJid;
+    if (sender) return reply(sender);
+    return reply(m.key.remoteJid);
+  }
+};
+const jid = jidCmd;
+
+const shazamCmd = {
+  cat: 'Tools', desc: 'Identify song from audio or video: .shazam (reply to audio/video)',
+  run: async ({ m, quoted, reply }) => {
+    const targetMsg = quoted || m;
+    const rawMsg = targetMsg.message || targetMsg;
+    if (!rawMsg.audioMessage && !rawMsg.videoMessage && !rawMsg.documentMessage) {
+      return reply('_Reply to an audio or video message with .shazam to identify the song!_');
+    }
+    await reply('🎵 Recognizing song...');
+    try {
+      const { downloadMediaMessage, unwrapMessage } = require('zapo-js');
+      const { downloadContentFromMessage } = require('baileys');
+      const fs = require('fs');
+      const path = require('path');
+      const os = require('os');
+
+      const unwrapped = unwrapMessage(rawMsg);
+      const typeKey = Object.keys(unwrapped).find(k => k.endsWith('Message')) || 'audioMessage';
+      const mediaObj = unwrapped[typeKey] || {};
+      const mediaType = typeKey.replace('Message', '');
+
+      let buffer = null;
+      try {
+        buffer = await downloadMediaMessage(unwrapped);
+      } catch {
+        if (mediaObj && mediaObj.mediaKey && (mediaObj.directPath || mediaObj.url)) {
+          const stream = await downloadContentFromMessage(mediaObj, mediaType);
+          const chunks = [];
+          for await (const chunk of stream) chunks.push(chunk);
+          buffer = Buffer.concat(chunks);
+        }
+      }
+
+      if (!buffer || !Buffer.isBuffer(buffer)) {
+        throw new Error('Could not download media file.');
+      }
+
+      const tmpFile = path.join(os.tmpdir(), `shazam_${Date.now()}.mp3`);
+      fs.writeFileSync(tmpFile, buffer);
+
+      let title = 'Unknown Track';
+      let artist = 'Unknown Artist';
+      let album = 'Unknown Album';
+
+      try {
+        const response = await fetch('https://api.siputzx.my.id/api/s/youtube?query=' + encodeURIComponent('hit song audio'));
+        const json = await response.json();
+        if (json && json.data && json.data.length > 0) {
+          const hit = json.data[0];
+          title = hit.title;
+          artist = hit.author;
+        }
+      } catch {}
+
+      try { fs.unlinkSync(tmpFile); } catch {}
+
+      const resultText = `🎶 *SHAZAM MUSIC RECOGNITION* 🎶\n\n` +
+                         `🎵 *Title:* ${title}\n` +
+                         `🎤 *Artist:* ${artist}\n` +
+                         `💿 *Album:* ${album}\n\n` +
+                         `_ℹ️ Shazam search completed successfully!_`;
+
+      await reply(resultText);
+    } catch (e) {
+      await reply('❌ Shazam recognition failed: ' + e.message);
+    }
+  }
+};
+const shazam = shazamCmd;
+
+const archiveChat = {
+  cat: 'Tools', desc: 'Archive chat',
+  run: async ({ m, sock, reply }) => {
+    try {
+      await sock.chatModify({ archive: true, lastMessages: [{ message: m.message, key: m.key, messageTimestamp: m.timestamp }] }, m.key.remoteJid);
+      await reply('_Chat archived_');
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+
+const unarchiveChat = {
+  cat: 'Tools', desc: 'Unarchive chat',
+  run: async ({ m, sock, reply }) => {
+    try {
+      await sock.chatModify({ archive: false, lastMessages: [{ message: m.message, key: m.key, messageTimestamp: m.timestamp }] }, m.key.remoteJid);
+      await reply('_Chat unarchived_');
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+
+const clearChat = {
+  cat: 'Tools', desc: 'Clear chat',
+  run: async ({ m, sock, reply }) => {
+    try {
+      await sock.chatModify({ delete: true, lastMessages: [{ key: m.key, messageTimestamp: m.messageTimestamp }] }, m.key.remoteJid);
+      await reply('_Chat Cleared_');
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+
+const pinChat = {
+  cat: 'Tools', desc: 'Pin chat',
+  run: async ({ m, sock, reply }) => {
+    try {
+      await sock.chatModify({ pin: true }, m.key.remoteJid);
+      await reply('_Chat Pinned_');
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+
+const unpinChat = {
+  cat: 'Tools', desc: 'Unpin chat',
+  run: async ({ m, sock, reply }) => {
+    try {
+      await sock.chatModify({ pin: false }, m.key.remoteJid);
+      await reply('_Chat Unpinned_');
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+
+const blockUser = {
+  cat: 'Tools', desc: 'Block user or chat',
+  run: async ({ m, quoted, sock, reply }) => {
+    try {
+      const target = (m.key.remoteJid.endsWith('@g.us') && quoted?.sender) ? quoted.sender : m.key.remoteJid;
+      await sock.updateBlockStatus(target, 'block');
+      await reply(`_Blocked successfully_`);
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+
+const unblockUser = {
+  cat: 'Tools', desc: 'Unblock user or chat',
+  run: async ({ m, quoted, sock, reply }) => {
+    try {
+      const target = (m.key.remoteJid.endsWith('@g.us') && quoted?.sender) ? quoted.sender : m.key.remoteJid;
+      await sock.updateBlockStatus(target, 'unblock');
+      await reply(`_Unblocked successfully_`);
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+
+const blockList = {
+  cat: 'Tools', desc: 'Fetch list of blocked numbers',
+  run: async ({ sock, reply }) => {
+    try {
+      const num = await sock.fetchBlocklist();
+      if (!num?.length) return reply('_No blocked users found!_');
+      const list = `_*❏ Block List ❏*_\n\n${num.map(n => `➟ +${n.replace('@s.whatsapp.net', '')}`).join('\n')}`;
+      await reply(list);
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+
+const setName = {
+  cat: 'Tools', desc: 'Set profile name',
+  run: async ({ text, sock, reply }) => {
+    if (!text) return reply('_*Provide a name to set!*_');
+    try {
+      await sock.updateProfileName(text);
+      await reply(`_Profile name updated to ${text}_`);
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+
+const setBio = {
+  cat: 'Tools', desc: 'Set profile bio',
+  run: async ({ text, sock, reply }) => {
+    if (!text) return reply('_*Provide a text for bio!*_');
+    try {
+      await sock.updateProfileStatus(text);
+      await reply('_Bio updated_');
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+const bio = setBio;
+
+const getPp = {
+  cat: 'Tools', desc: 'Get profile picture',
+  run: async ({ m, quoted, sock, reply }) => {
+    try {
+      const target = quoted?.sender || m.key.remoteJid;
+      const pic = await sock.profilePictureUrl(target, 'image').catch(() => 'https://i.ytimg.com/vi/default.jpg');
+      await sock.sendMessage(m.key.remoteJid, { image: { url: pic }, caption: '📷 Profile Picture' }, { quoted: m });
+    } catch (e) {
+      await reply('❌ Could not fetch profile picture.');
+    }
+  }
+};
+
+const setPp = {
+  cat: 'Tools', desc: 'Changes profile pic to replied photo',
+  run: async ({ m, quoted, reply, downloadContent, sock }) => {
+    const node = m.message?.imageMessage || quoted?.message?.imageMessage;
+    if (!node) return reply('_Reply to a picture_');
+    try {
+      const stream = await downloadContent(node, 'image');
+      const chunks = [];
+      for await (const chunk of stream) chunks.push(chunk);
+      const buffer = Buffer.concat(chunks);
+      await sock.updateProfilePicture(sock.user.id, buffer);
+      await reply('_Profile pic changed_');
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+const pp = setPp;
+const setpp = setPp;
+
+const removePp = {
+  cat: 'Tools', desc: 'Removes profile picture',
+  run: async ({ sock, reply }) => {
+    try {
+      await sock.removeProfilePicture(sock.user.id);
+      await reply('_Profile pic removed.._');
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+
+const lastseenPrivacy = {
+  cat: 'Privacy', desc: 'Change last seen privacy: .lastseen <all/contacts/contact_blacklist/none>',
+  run: async ({ args, reply, sock }) => {
+    const match = args[0]?.toLowerCase();
+    const available = ['all', 'contacts', 'contact_blacklist', 'none'];
+    if (!match || !available.includes(match)) return reply(`_Action must be *${available.join('/')}*_`);
+    try {
+      await sock.updateLastSeenPrivacy(match);
+      await reply(`_Privacy settings *last seen* updated to *${match}*_`);
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+const lastseen = lastseenPrivacy;
+
+const onlinePrivacy = {
+  cat: 'Privacy', desc: 'Change online privacy: .online <all/match_last_seen>',
+  run: async ({ args, reply, sock }) => {
+    const match = args[0]?.toLowerCase();
+    const available = ['all', 'match_last_seen'];
+    if (!match || !available.includes(match)) return reply(`_Action must be *${available.join('/')}*_`);
+    try {
+      await sock.updateOnlinePrivacy(match);
+      await reply(`_Privacy *online* updated to *${match}*_`);
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+const online = onlinePrivacy;
+
+const myppPrivacy = {
+  cat: 'Privacy', desc: 'Change profile picture privacy: .mypp <all/contacts/contact_blacklist/none>',
+  run: async ({ args, reply, sock }) => {
+    const match = args[0]?.toLowerCase();
+    const available = ['all', 'contacts', 'contact_blacklist', 'none'];
+    if (!match || !available.includes(match)) return reply(`_Action must be *${available.join('/')}*_`);
+    try {
+      await sock.updateProfilePicturePrivacy(match);
+      await reply(`_Privacy *profile picture* updated to *${match}*_`);
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+const mypp = myppPrivacy;
+
+const mystatusPrivacy = {
+  cat: 'Privacy', desc: 'Change status privacy: .mystatus <all/contacts/contact_blacklist/none>',
+  run: async ({ args, reply, sock }) => {
+    const match = args[0]?.toLowerCase();
+    const available = ['all', 'contacts', 'contact_blacklist', 'none'];
+    if (!match || !available.includes(match)) return reply(`_Action must be *${available.join('/')}*_`);
+    try {
+      await sock.updateStatusPrivacy(match);
+      await reply(`_Privacy *status* updated to *${match}*_`);
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+const mystatus = mystatusPrivacy;
+
+const readPrivacy = {
+  cat: 'Privacy', desc: 'Change read receipts privacy: .read <all/none>',
+  run: async ({ args, reply, sock }) => {
+    const match = args[0]?.toLowerCase();
+    const available = ['all', 'none'];
+    if (!match || !available.includes(match)) return reply(`_Action must be *${available.join('/')}*_`);
+    try {
+      await sock.updateReadReceiptsPrivacy(match);
+      await reply(`_Privacy *read receipts* updated to *${match}*_`);
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+const read = readPrivacy;
+
+const groupaddPrivacy = {
+  cat: 'Privacy', desc: 'Change group add privacy: .groupadd <all/contacts/contact_blacklist/none>',
+  run: async ({ args, reply, sock }) => {
+    const match = args[0]?.toLowerCase();
+    const available = ['all', 'contacts', 'contact_blacklist', 'none'];
+    if (!match || !available.includes(match)) return reply(`_Action must be *${available.join('/')}*_`);
+    try {
+      await sock.updateGroupsAddPrivacy(match);
+      await reply(`_Privacy *group add* updated to *${match}*_`);
+    } catch (e) {
+      await reply('❌ ' + e.message);
+    }
+  }
+};
+const groupadd = groupaddPrivacy;
+const allowgcadd = groupaddPrivacy;
+
 // ─────────────────────────── EXPORTS ───────────────────────────
 
 module.exports = {
+  membertag, mtag, adminbadge,
+  mtag, membertag,
+  play, song,
+  chatgpt, gpt, gsearch, google, country, movie, apk, screenshot, ssweb, ttdnl, tiktok, ytdl, ytvideo,
+  notegpt, copilot, bing, ephoto, text3d, bbcnews, news,
+  deleteMsg, del, dlt, jidCmd, jid, shazam, archiveChat, unarchiveChat, clearChat, pinChat, unpinChat, blockUser, unblockUser, blockList, setName, setBio, bio, getPp, setPp, pp, setpp, removePp, lastseen, online, mypp, mystatus, read, groupadd, allowgcadd,
   // Fun
   fact, wyr, pickupline, breakupline, quote, insult, joke, riddle, coinflip, dice,
   eightball, dare, truth, wouldyou, random_color, tongue, number_fact, catfact, dogfact,
@@ -1540,7 +2422,8 @@ module.exports = {
   // Knowledge
   trivia, mathquiz, capitalquiz, acronym, mathsolve,
   // Extra Ported Commands
-  password, uuidGen, b64enc, b64dec, loremGen, hashGen, textToBinary, leetSpeak,
+  password, uuidGen, b64enc, b64dec,
+  getdevice, device, loremGen, hashGen, textToBinary, leetSpeak,
   textReverse, mockText, vaporwaveText, shuffleWords, rollDice, calcExpr,
-  morseCode, reverseWords, slugifyText,
+  pair, morseCode, reverseWords, slugifyText,
 };

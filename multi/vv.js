@@ -1,13 +1,11 @@
 /* 
- * Copyright © 2025 Kenny & Mirage — LËGĒNDÃRY BØT (Kord-Ai Engine)
- * This file is part of Kord and is licensed under the GNU GPLv3.
+ * Copyright © 2025 Kenny & Mirage — LËGĒNDÃRY BØT (Kord-Ai / Xlicon Engine)
  * Licensed for Legend & Praise.
  * -------------------------------------------------------------------------------
  */
 
-const baileys = require('baileys');
-const { downloadMediaMessage: zapoDownloadMediaMessage, unwrapMessage } = require('zapo-js');
-const { downloadMediaMessage, downloadContentFromMessage } = baileys;
+const { downloadMediaMessage, unwrapMessage } = require('zapo-js');
+const { downloadContentFromMessage } = require('baileys');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -20,10 +18,52 @@ function bufferReviver(key, value) {
   return value;
 }
 
+async function decryptAndDownloadMedia(targetMsg) {
+  const rawMsg = targetMsg.message || targetMsg;
+  const unwrapped = unwrapMessage(rawMsg);
+  
+  const typeKey = Object.keys(unwrapped).find(k => k.endsWith('Message')) || 'imageMessage';
+  const mediaObj = unwrapped[typeKey] || {};
+  const mediaType = typeKey.replace('Message', '');
+
+  let buffer = null;
+  let lastError = null;
+  try {
+    buffer = await downloadMediaMessage(unwrapped);
+  } catch (e) {
+    lastError = e;
+    if (mediaObj && mediaObj.mediaKey && (mediaObj.directPath || mediaObj.url)) {
+      try {
+        const stream = await downloadContentFromMessage(mediaObj, mediaType);
+        const chunks = [];
+        for await (const chunk of stream) chunks.push(chunk);
+        buffer = Buffer.concat(chunks);
+      } catch (fallbackErr) {
+        lastError = fallbackErr;
+      }
+    }
+  }
+
+  if (!buffer || !Buffer.isBuffer(buffer)) {
+    throw new Error(lastError?.message || 'Viewonce not available on this device');
+  }
+
+  if (mediaObj && mediaObj.viewOnce) delete mediaObj.viewOnce;
+
+  return {
+    buffer,
+    type: mediaType,
+    mimetype: mediaObj?.mimetype || '',
+    caption: mediaObj?.caption || ''
+  };
+}
+
 module.exports = {
   viewOnceCache: new Map(),
+  bufferReviver,
+  decryptAndDownloadMedia,
   vv: {
-    desc: 'resend a viewonce media as a normal media (Kord-Ai engine)',
+    desc: 'resend a viewonce media as a normal media (Xlicon fallback engine)',
     cat: 'Tools',
     run: async ({ sock, m, quoted, reply, db }) => {
       if (!quoted) {
@@ -31,6 +71,7 @@ module.exports = {
       }
 
       const qId = quoted.key?.id;
+
       let targetMsg = quoted;
       if (qId && db) {
         try {
@@ -41,126 +82,20 @@ module.exports = {
         } catch {}
       }
 
-      const forwardMsg = {
-        key: {
-          remoteJid: targetMsg.key?.remoteJid || quoted.key?.remoteJid || m.key.remoteJid,
-          id: qId || targetMsg.key?.id || quoted.key?.id,
-          participant: targetMsg.key?.participant || quoted.key?.participant || quoted.participant || m.key.participant
-        },
-        message: targetMsg.message || targetMsg
-      };
-
-      let forwardErrorMsg = '';
-      try {
-        const forwardMsg = {
-          key: {
-            remoteJid: targetMsg.key?.remoteJid || quoted.key?.remoteJid || m.key.remoteJid,
-            id: qId || targetMsg.key?.id || quoted.key?.id,
-            participant: targetMsg.key?.participant || quoted.key?.participant || quoted.participant || m.key.participant
-          },
-          message: targetMsg.message || targetMsg
-        };
-        await sock.sendMessage(m.key.remoteJid, {
-          forward: forwardMsg
-        }, {
-          readViewOnce: true,
-          quoted: m
-        });
-        return;
-      } catch (forwardErr) {
-        forwardErrorMsg = forwardErr.message;
-        console.log('Native forward with readViewOnce failed, falling back to buffer decryption:', forwardErr.message);
-      }
-
-      let voData = qId ? module.exports.viewOnceCache.get(qId) : null;
-      if (!voData && qId && db) {
-        try {
-          const rawVo = await db(['GET', `vo_buf:${qId}`]);
-          if (rawVo) {
-            const parsed = JSON.parse(rawVo);
-            voData = {
-              buffer: Buffer.from(parsed.buffer, 'base64'),
-              type: parsed.type,
-              mimetype: parsed.mimetype,
-              caption: parsed.caption
-            };
-          }
-        } catch {}
-      }
-
       let tmpFile = null;
       try {
-        let buffer = voData?.buffer;
-        let mediaType = voData?.type || 'image';
-        let caption = voData?.caption || '';
-
-        if (!buffer) {
-          const msgForDownload = targetMsg.message ? targetMsg : { message: targetMsg, key: quoted.key || m.key };
-
-          if (!buffer && sock && typeof sock.downloadMediaMessage === 'function') {
-            try {
-              buffer = await sock.downloadMediaMessage(msgForDownload);
-            } catch {}
-          }
-
-          if (!buffer) {
-            try {
-              buffer = await downloadMediaMessage(
-                msgForDownload,
-                'buffer',
-                {},
-                { logger: sock?.logger || console, reuploadRequest: sock?.updateMediaMessage }
-              );
-            } catch {}
-          }
-
-          if (!buffer) {
-            try {
-              buffer = await zapoDownloadMediaMessage(msgForDownload);
-            } catch {}
-          }
-
-          if (!buffer) {
-            try {
-              const rawMsg = targetMsg.message ? targetMsg.message : targetMsg;
-              const unwrapped = unwrapMessage(rawMsg);
-              const typeKey = Object.keys(unwrapped).find(k => k.endsWith('Message')) || 'imageMessage';
-              const mediaObj = unwrapped[typeKey] || {};
-              if (mediaObj && mediaObj.mediaKey && (mediaObj.directPath || mediaObj.url)) {
-                let mKey = mediaObj.mediaKey;
-                if (typeof mKey === 'string') mKey = Buffer.from(mKey, 'base64');
-                const stream = await downloadContentFromMessage({ ...mediaObj, mediaKey: mKey }, typeKey.replace('Message', ''));
-                const chunks = [];
-                for await (const chunk of stream) chunks.push(chunk);
-                buffer = Buffer.concat(chunks);
-              }
-            } catch {}
-          }
-
-          const rawMsg = targetMsg.message ? targetMsg.message : targetMsg;
-          const unwrapped = unwrapMessage(rawMsg);
-          const typeKey = Object.keys(unwrapped).find(k => k.endsWith('Message')) || 'imageMessage';
-          const mediaObj = unwrapped[typeKey] || {};
-          if (mediaObj && mediaObj.viewOnce) delete mediaObj.viewOnce;
-          mediaType = typeKey.replace('Message', '');
-          caption = mediaObj.caption || quoted.caption || '';
-        }
-
-        if (!buffer || !Buffer.isBuffer(buffer)) {
-          return reply(`_*𝌫 VV DEBUG ERROR:*_\n_Forward error: ${forwardErrorMsg || 'none'}_\n_Buffer is null/invalid._\n_Has quoted: ${!!quoted}, qId: ${qId}, has voData: ${!!voData}_`);
-        }
-
-        const ext = mediaType === 'image' ? 'jpg' : mediaType === 'video' ? 'mp4' : 'ogg';
-        tmpFile = path.join(os.tmpdir(), `kord_vv_${crypto.randomBytes(8).toString('hex')}.${ext}`);
-        fs.writeFileSync(tmpFile, buffer);
+        const voData = await decryptAndDownloadMedia(targetMsg);
+        const ext = voData.type === 'image' ? 'jpg' : voData.type === 'video' ? 'mp4' : 'ogg';
+        tmpFile = path.join(os.tmpdir(), `legend_vv_${crypto.randomBytes(8).toString('hex')}.${ext}`);
+        fs.writeFileSync(tmpFile, voData.buffer);
 
         await sock.sendMessage(m.key.remoteJid, {
-          [mediaType]: { url: tmpFile },
-          caption: caption
+          [voData.type]: { url: tmpFile },
+          caption: voData.caption || quoted.caption || ''
         }, { quoted: m });
       } catch (err) {
-        console.error('Kord-Ai .vv engine error:', err);
-        return reply(`_*𝌫 VV DEBUG ERROR:*_\n_Message: ${err?.message || err}_\n_Stack: ${err?.stack || 'none'}_`);
+        console.error('VV engine error:', err);
+        return reply(`_*𝌫 VV Error: ${err.message || err}*_`);
       } finally {
         if (tmpFile) {
           setTimeout(() => { try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch {} }, 5000);
@@ -172,5 +107,22 @@ module.exports = {
     desc: 'resend a viewonce media as a normal media',
     cat: 'Tools',
     run: async (ctx) => module.exports.vv.run(ctx)
+  },
+  vvcmd: {
+    desc: 'Configure VV reaction emoji: .vvcmd 💀',
+    cat: 'Main',
+    run: async ({ id, sock, m, args, reply, db }) => {
+      const emoji = args[0];
+      if (!emoji) {
+        const current = (await db(['GET', `vvcmd_emoji:${id}`])) || 'Not set';
+        return reply(`🔓 *VV Reaction Command (.vvcmd)*\nCurrent emoji: *${current}*\n\nUsage:\n• .vvcmd 💀 (Set reaction emoji)\n• .vvcmd off (Disable)`);
+      }
+      if (emoji.toLowerCase() === 'off') {
+        await db(['DEL', `vvcmd_emoji:${id}`]);
+        return reply('✅ VV reaction command disabled.');
+      }
+      await db(['SET', `vvcmd_emoji:${id}`, emoji]);
+      await reply(`✅ VV reaction emoji set to: *${emoji}*\n\nReact to any View-Once message with ${emoji} to have it automatically forwarded to your DM!`);
+    }
   }
 };

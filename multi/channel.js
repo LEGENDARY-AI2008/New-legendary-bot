@@ -37,7 +37,11 @@ module.exports = {
 
       try {
         const apiUrl = `https://api.omegatech.app/api/Fun/Rch?action=react&url=${enc(channelUrl)}&emoji=${enc(emoji)}`;
-        const d = await getJson(apiUrl);
+        const res = await fetch(apiUrl, sig ? { signal: sig(TIMEOUT_MS) } : {});
+        if (!res.ok) {
+          return reply(`❌ Channel reaction service is currently offline (HTTP ${res.status}). Please try again later.`);
+        }
+        const d = await res.json();
         if (d && d.success) {
           await reply(`✅ Reaction (${emoji}) sent successfully to channel post!\nChannel: ${d.data?.channel?.name || 'WhatsApp Channel'}`);
         } else {
@@ -45,7 +49,7 @@ module.exports = {
         }
       } catch (e) {
         console.error('react error:', e.message);
-        await reply('❌ Error connecting to channel reaction API.');
+        await reply('❌ Channel reaction API is currently unreachable (Service offline).');
       }
     }
   },
@@ -63,7 +67,11 @@ module.exports = {
 
       try {
         const apiUrl = `https://api.omegatech.app/api/Fun/Rch?action=vote&url=${enc(channelUrl)}&version=v1&option=${enc(option)}`;
-        const d = await getJson(apiUrl);
+        const res = await fetch(apiUrl, sig ? { signal: sig(TIMEOUT_MS) } : {});
+        if (!res.ok) {
+          return reply(`❌ Channel vote service is currently offline (HTTP ${res.status}). Please try again later.`);
+        }
+        const d = await res.json();
         if (d && d.success) {
           await reply(`✅ Vote (Option ${option}) submitted/queued successfully!`);
         } else {
@@ -71,7 +79,7 @@ module.exports = {
         }
       } catch (e) {
         console.error('vote error:', e.message);
-        await reply('❌ Error connecting to channel vote API.');
+        await reply('❌ Channel vote API is currently unreachable (Service offline).');
       }
     }
   },
@@ -135,6 +143,66 @@ module.exports = {
       };
       const cards = [genCard(bin), genCard(bin), genCard(bin)];
       return reply(`💳 *CC GENERATOR / BIN TOOL*\n\nBIN: \`${bin}\`\n\nGenerated Test Cards:\n` + cards.map(c => `• \`${c}\``).join('\n') + `\n\n_Note: For educational & testing purposes only._`);
+    }
+  },
+  ss: {
+    desc: 'Screenshot a website (desktop): .ss <url>',
+    cat: 'Tools',
+    run: async ({ args, text, quoted, reply, sock, m }) => {
+      const url = extractUrl(text, quoted);
+      if (!url) return reply('❌ Provide or reply to a valid URL: .ss https://example.com');
+      try {
+        const res = await fetch(`https://api-rebix.zone.id/api/ssweb?url=${encodeURIComponent(url)}&device=desktop`);
+        const buffer = Buffer.from(await res.arrayBuffer());
+        await sock.sendMessage(m.key.remoteJid, { image: buffer, caption: '📸 *Website Screenshot (Desktop)*\n> ' + url }, { quoted: m });
+      } catch (err) {
+        await reply(`❌ Screenshot error: ${err.message}`);
+      }
+    }
+  },
+  sstab: {
+    desc: 'Screenshot a website (tablet): .sstab <url>',
+    cat: 'Tools',
+    run: async ({ args, text, quoted, reply, sock, m }) => {
+      const url = extractUrl(text, quoted);
+      if (!url) return reply('❌ Provide or reply to a valid URL: .sstab https://example.com');
+      try {
+        const res = await fetch(`https://api-rebix.zone.id/api/ssweb?url=${encodeURIComponent(url)}&device=tablet`);
+        const buffer = Buffer.from(await res.arrayBuffer());
+        await sock.sendMessage(m.key.remoteJid, { image: buffer, caption: '📸 *Website Screenshot (Tablet)*\n> ' + url }, { quoted: m });
+      } catch (err) {
+        await reply(`❌ Screenshot error: ${err.message}`);
+      }
+    }
+  },
+  ssphone: {
+    desc: 'Screenshot a website (phone): .ssphone <url>',
+    cat: 'Tools',
+    run: async ({ args, text, quoted, reply, sock, m }) => {
+      const url = extractUrl(text, quoted);
+      if (!url) return reply('❌ Provide or reply to a valid URL: .ssphone https://example.com');
+      try {
+        const res = await fetch(`https://api-rebix.zone.id/api/ssweb?url=${encodeURIComponent(url)}&device=phone`);
+        const buffer = Buffer.from(await res.arrayBuffer());
+        await sock.sendMessage(m.key.remoteJid, { image: buffer, caption: '📸 *Website Screenshot (Phone)*\n> ' + url }, { quoted: m });
+      } catch (err) {
+        await reply(`❌ Screenshot error: ${err.message}`);
+      }
+    }
+  },
+  ssfull: {
+    desc: 'Screenshot a website (full page): .ssfull <url>',
+    cat: 'Tools',
+    run: async ({ args, text, quoted, reply, sock, m }) => {
+      const url = extractUrl(text, quoted);
+      if (!url) return reply('❌ Provide or reply to a valid URL: .ssfull https://example.com');
+      try {
+        const res = await fetch(`https://api-rebix.zone.id/api/ssweb?url=${encodeURIComponent(url)}&device=full`);
+        const buffer = Buffer.from(await res.arrayBuffer());
+        await sock.sendMessage(m.key.remoteJid, { image: buffer, caption: '📸 *Website Screenshot (Full Page)*\n> ' + url }, { quoted: m });
+      } catch (err) {
+        await reply(`❌ Screenshot error: ${err.message}`);
+      }
     }
   }
 };
