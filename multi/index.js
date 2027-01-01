@@ -360,12 +360,14 @@ const builtins = {
           }
         }
 
-        let thumb;
-        try {
-          const { data } = await axios.get(thumbUrl, { responseType: 'arraybuffer' });
-          thumb = await sharp(Buffer.from(data)).resize(120, 120, { fit: 'cover' }).jpeg({ quality: 85 }).toBuffer();
-        } catch {
-          thumb = null;
+        let thumb = null;
+        if (thumbUrl) {
+          try {
+            const { data } = await axios.get(thumbUrl, { responseType: 'arraybuffer' });
+            thumb = await sharp(Buffer.from(data)).resize(120, 120, { fit: 'cover' }).jpeg({ quality: 85 }).toBuffer();
+          } catch (e) {
+            console.error('Thumb fetch error:', e);
+          }
         }
 
         await sock.relayMessage(
@@ -415,7 +417,7 @@ const builtins = {
         );
       } catch (err) {
         console.error('Playtest error:', err);
-        reply('Failed to process request.');
+        reply(`❌ Playtest Error:\n${err?.message || err}`);
       }
     }
   },
