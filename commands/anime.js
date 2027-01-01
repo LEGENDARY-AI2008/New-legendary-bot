@@ -7,7 +7,7 @@
  * -------------------------------------------------------------------------------
  */
 
-const { kord, extractUrlsFromString, fetchWaifu, getJson, prefix, wtype, ss } = require("../core")
+const { kord, extractUrlsFromString, getJson, prefix, wtype, ss, getBuffer } = require("../core")
 const fs = require("fs");
 const path = require("path");
 const fetch = require("node-fetch")
@@ -25,15 +25,57 @@ async function anilistSearch(text, type) {
 const fmtDate = d => d?.year ? `${d.year}-${String(d.month || 1).padStart(2, "0")}-${String(d.day || 1).padStart(2, "0")}` : "?"
 const cleanDesc = s => (s || "No synopsis.").replace(/<[^>]+>/g, "").slice(0, 900)
 
+async function sendMediaUrl(m, url, caption = "") {
+    try {
+        if (m.client && typeof m.client.sendFileUrl === 'function') {
+            return await m.client.sendFileUrl(m.chat, url, caption, m);
+        }
+        const buffer = await getBuffer(url);
+        const isGif = url.endsWith('.gif') || url.includes('gif');
+        const type = isGif ? 'video' : 'image';
+        const opts = isGif ? { caption, gifPlayback: true } : { caption };
+        return await m.send(buffer, opts, type);
+    } catch (e) {
+        if (m.client && typeof m.client.sendFileUrl === 'function') {
+            return await m.client.sendFileUrl(m.chat, url, caption, m);
+        }
+        return await m.send(`${caption}\n\n${url}`);
+    }
+}
+
+async function fetchWaifu(category) {
+    try {
+        const res = await fetch(`https://api.waifu.pics/sfw/${category}`)
+        const json = await res.json()
+        if (json.url) {
+            const buff = await getBuffer(json.url);
+            return { buff, gif: json.url.endsWith('.gif') }
+        }
+    } catch {}
+    try {
+        const res = await fetch(`https://nekos.best/api/v2/${category}`)
+        const json = await res.json()
+        const item = json.results?.[0];
+        if (item?.url) {
+            const buff = await getBuffer(item.url);
+            return { buff, gif: item.url.endsWith('.gif') }
+        }
+    } catch {}
+    // Fallback default image
+    const fallbackUrl = "https://images.dog.ceo/breeds/hound-english/n02089973_1.jpg";
+    const buff = await getBuffer(fallbackUrl);
+    return { buff, gif: false };
+}
+
 kord({
     cmd: "anime",
-    desc: "search for anime info from MyAnimeList",
+    desc: "search for anime info from MyAnimeList / AniList",
     fromMe: wtype,
     react: "🔍",
     type: "anime",
 }, async (m, text) => {
     try {
-        if(!text) return m.send("_*provide anime name to search!*_")
+        if(!text) return m.send("_*provide anime name to search! Example: .anime naruto*_")
         m.react("⏳")
         const anime = await anilistSearch(text, "ANIME")
         if(!anime) return m.send("_*no results found!*_")
@@ -46,7 +88,8 @@ kord({
         caption += `💫 *Status:* ${anime.status}\n\n`
         caption += `📝 *Synopsis:* ${cleanDesc(anime.description)}`
 
-        return m.send(anime.coverImage.extraLarge || anime.coverImage.large, {caption}, "image")
+        const imageUrl = anime.coverImage.extraLarge || anime.coverImage.large;
+        return await sendMediaUrl(m, imageUrl, caption);
     } catch(e) {
         console.log("cmd error", e)
         return await m.sendErr(e)
@@ -68,7 +111,7 @@ kord({
         
         const res = await fetch(`https://api.waifu.pics/sfw/${category}`)
         const json = await res.json()
-        return m.send(json.url, {caption: `> here's your ${category} waifu`}, "image")
+        return await sendMediaUrl(m, json.url, `> here's your ${category} waifu`);
     } catch(e) {
         console.log("cmd error", e)
         return await m.sendErr(e)
@@ -98,7 +141,8 @@ kord({
         txt += `💫 *Status:* ${manga.status}\n\n`
         txt += `📝 *Synopsis:* ${cleanDesc(manga.description)}`
 
-        return m.send(manga.coverImage.extraLarge || manga.coverImage.large, {caption: txt}, "image")
+        const imageUrl = manga.coverImage.extraLarge || manga.coverImage.large;
+        return await sendMediaUrl(m, imageUrl, txt);
     } catch(e) {
         console.log("cmd error", e)
         return await m.sendErr(e)
@@ -176,7 +220,7 @@ kord({
         }
         info += `📝 *About:* ${char.about || "No information available"}`
 
-        return m.send(char.images.jpg.image_url, {caption: info}, "image")
+        return await sendMediaUrl(m, char.images.jpg.image_url, info);
     } catch(e) {
         console.log("cmd error", e)
         return await m.sendErr(e)
@@ -289,14 +333,14 @@ kord({
     try {
         m.react("⏳")
         const categories = ["happy", "sad", "angry", "dance", "hug", "kiss", "punch", "slap"]
-        let category = text.toLowerCase()
+        let category = (text || "").toLowerCase()
         if(!text || !categories.includes(category)) category = categories[Math.floor(Math.random() * categories.length)]
 
         const res = await fetch(`https://nekos.best/api/v2/${category}`)
         const json = await res.json()
         if(!json.results || json.results.length < 1) return m.send("_*no gif found*_ 😔")
 
-        return m.send(json.results[0].url, {caption: `> ${category} anime gif`, gifPlayback: true}, "video")
+        return await sendMediaUrl(m, json.results[0].url, `> ${category} anime gif`);
     } catch(e) {
         console.log("cmd error", e)
         return await m.sendErr(e)
@@ -456,6 +500,7 @@ kord({
         return result
     }
 })
+
 const sendMedia = async (m, pic, caption, target) => {
     const mentions = target ? [m.sender, target] : []
     if (pic.gif) {
@@ -735,4 +780,3 @@ kord({
         return await m.sendErr(e)
     }
 })
-
