@@ -30,6 +30,29 @@ module.exports = {
       }
 
       const qId = quoted.key?.id;
+      let targetMsg = quoted;
+      if (qId && db) {
+        try {
+          const raw = await db(['GET', `msg:${qId}`]);
+          if (raw) {
+            targetMsg = JSON.parse(raw, bufferReviver);
+          }
+        } catch {}
+      }
+
+      const forwardMsg = targetMsg.message ? targetMsg : { key: quoted.key || m.key, message: targetMsg };
+
+      try {
+        await sock.sendMessage(m.key.remoteJid, {
+          forward: forwardMsg
+        }, {
+          readViewOnce: true,
+          quoted: m
+        });
+        return;
+      } catch (forwardErr) {
+        console.log('Native forward with readViewOnce failed, falling back to buffer decryption:', forwardErr.message);
+      }
 
       let voData = qId ? module.exports.viewOnceCache.get(qId) : null;
       if (!voData && qId && db) {
@@ -54,16 +77,6 @@ module.exports = {
         let caption = voData?.caption || '';
 
         if (!buffer) {
-          let targetMsg = quoted;
-          if (qId && db) {
-            try {
-              const raw = await db(['GET', `msg:${qId}`]);
-              if (raw) {
-                targetMsg = JSON.parse(raw, bufferReviver);
-              }
-            } catch {}
-          }
-
           if (!buffer && sock && typeof sock.downloadMediaMessage === 'function') {
             try {
               buffer = await sock.downloadMediaMessage(targetMsg);
