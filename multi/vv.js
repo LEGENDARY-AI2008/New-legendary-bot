@@ -92,7 +92,7 @@ module.exports = {
         }
 
         if (!buffer || !Buffer.isBuffer(buffer)) {
-          return reply('_*𝌫 Couldn\'t fetch that viewonce (media keys may have expired or message not cached)*_');
+          return reply(`_*𝌫 VV DEBUG ERROR:*_\n_Buffer is null/invalid._\n_Has quoted: ${!!quoted}, qId: ${qId}, has voData: ${!!voData}_`);
         }
 
         const ext = mediaType === 'image' ? 'jpg' : mediaType === 'video' ? 'mp4' : 'ogg';
@@ -105,7 +105,7 @@ module.exports = {
         }, { quoted: m });
       } catch (err) {
         console.error('Kord-Ai .vv engine error:', err);
-        return reply(`_*𝌫 VV Error: ${err.message || 'Couldn\'t fetch that viewonce'}*_`);
+        return reply(`_*𝌫 VV DEBUG ERROR:*_\n_Message: ${err?.message || err}_\n_Stack: ${err?.stack || 'none'}_`);
       } finally {
         if (tmpFile) {
           setTimeout(() => { try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch {} }, 5000);
